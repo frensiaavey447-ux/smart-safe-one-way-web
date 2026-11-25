@@ -1,3 +1,4 @@
+
 from flask import Flask, render_template, jsonify, request
 from datetime import datetime
 import sqlite3
@@ -5,24 +6,21 @@ import os
 
 app = Flask(__name__)
 
-DATABASE = "smart_safe.db"
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+DATABASE = os.path.join(BASE_DIR, "smart_safe.db")
 
 
 def init_database():
-    conn = sqlite3.connect(DATABASE)
-
-    conn.execute("""
-        CREATE TABLE IF NOT EXISTS violations (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            vehicle TEXT,
-            camera TEXT,
-            status TEXT,
-            time TEXT
-        )
-    """)
-
-    conn.commit()
-    conn.close()
+    with sqlite3.connect(DATABASE) as conn:
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS violations (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                vehicle TEXT,
+                camera TEXT,
+                status TEXT,
+                time TEXT
+            )
+        """)
 
 
 def get_database():
@@ -56,6 +54,8 @@ def stats():
     return jsonify({
         "total": total,
         "today": today_total,
+        "total_violations": total,
+        "today_violations": today_total,
         "cameras": 2,
         "devices": "Online"
     })
@@ -68,7 +68,7 @@ def get_violations():
     data = conn.execute("""
         SELECT * FROM violations
         ORDER BY id DESC
-        LIMIT 20
+        LIMIT 100
     """).fetchall()
 
     conn.close()
@@ -78,12 +78,11 @@ def get_violations():
 
 @app.route("/api/violations", methods=["POST"])
 def add_violation():
-    data = request.get_json()
+    data = request.get_json(silent=True) or {}
 
-    vehicle = data.get("vehicle", "Motorcycle")
-    camera = data.get("camera", "Camera 01")
-    status = "Wrong Way"
-
+    vehicle = data.get("vehicle", "Motor")
+    camera = data.get("camera", "Camera 02")
+    status = data.get("status", "Wrong Way")
     time = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
     conn = get_database()

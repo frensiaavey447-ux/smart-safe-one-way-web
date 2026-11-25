@@ -94,30 +94,23 @@
 
             <div class="camera-grid">
 
-                <!-- CAMERA 01 -->
                 <div class="camera-card">
                     <div class="camera-header">
                         <div>
                             <span class="live-dot"></span>
                             <strong>CAMERA 01</strong>
-                            <small>LIVE WEBCAM + YOLO AI</small>
+                            <small>LIVE WEBCAM</small>
                         </div>
                         <span class="camera-tag">CAM 01</span>
                     </div>
 
                     <div class="webcam-area">
-
-                        <div class="webcam-view">
-                            <video id="webcam" autoplay muted playsinline></video>
-                            <canvas id="aiCanvas"></canvas>
-                        </div>
-
+                        <video id="webcam" autoplay muted playsinline></video>
                         <div class="webcam-placeholder" id="webcamPlaceholder">
                             <div class="camera-symbol">◉</div>
                             <h3>Kamera belum aktif</h3>
                             <p>Aktifkan webcam untuk melihat kondisi secara langsung</p>
                         </div>
-
                         <div class="camera-overlay">
                             <span>SMART SAFE CCTV</span>
                             <span id="cameraTime">00:00:00</span>
@@ -130,25 +123,8 @@
                             Aktifkan Webcam
                         </button>
                     </div>
-
-                    <!-- PENGATURAN ARAH -->
-                    <div class="direction-setting">
-                        <label for="expectedDirection">
-                            Arah normal kendaraan:
-                        </label>
-
-                        <select id="expectedDirection">
-                            <option value="down">Atas ke bawah ↓</option>
-                            <option value="up">Bawah ke atas ↑</option>
-                            <option value="right">Kiri ke kanan →</option>
-                            <option value="left">Kanan ke kiri ←</option>
-                        </select>
-                    </div>
-
                 </div>
 
-
-                <!-- CAMERA 02 -->
                 <div class="camera-card">
                     <div class="camera-header">
                         <div>
@@ -166,13 +142,9 @@
                         <div class="mini-road">
                             <div class="mini-lane-line"></div>
                             <div class="mini-traffic" id="miniTraffic"></div>
-
                             <div class="mini-barrier" id="miniBarrier">
-                                <span></span>
-                                <span></span>
-                                <span></span>
-                                <span></span>
-                                <span></span>
+                                <span></span><span></span><span></span>
+                                <span></span><span></span>
                             </div>
                         </div>
 
@@ -191,27 +163,16 @@
             </div>
         </section>
 
-
-        <!-- TRAFFIC SIMULATION -->
         <section class="section" id="simulation">
             <div class="section-heading">
                 <div>
                     <h2>Traffic & Barrier Simulation</h2>
                     <p>Simulasi banyak kendaraan dan penghalang otomatis</p>
                 </div>
-
                 <div class="simulation-controls">
-                    <button class="btn btn-primary" id="startButton">
-                        ▶ Mulai Simulasi
-                    </button>
-
-                    <button class="btn btn-danger" id="wrongWayButton">
-                        ⚠ Simulasikan Lawan Arah
-                    </button>
-
-                    <button class="btn btn-secondary" id="resetButton">
-                        ↻ Reset
-                    </button>
+                    <button class="btn btn-primary" id="startButton">▶ Mulai Simulasi</button>
+                    <button class="btn btn-danger" id="wrongWayButton">⚠ Simulasikan Lawan Arah</button>
+                    <button class="btn btn-secondary" id="resetButton">↻ Reset</button>
                 </div>
             </div>
 
@@ -222,7 +183,6 @@
                         <strong>ONE WAY ROAD</strong>
                         <small>JALUR SATU ARAH</small>
                     </div>
-
                     <div class="road-status" id="roadStatus">
                         <span class="status-dot"></span> JALUR NORMAL
                     </div>
@@ -230,13 +190,8 @@
 
                 <div class="road-scene" id="roadScene">
 
-                    <div class="road-label road-label-top">
-                        ARAH KENDARAAN NORMAL →
-                    </div>
-
-                    <div class="road-label road-label-bottom">
-                        ← AREA KENDARAAN MELAWAN ARAH
-                    </div>
+                    <div class="road-label road-label-top">ARAH KENDARAAN NORMAL →</div>
+                    <div class="road-label road-label-bottom">← AREA KENDARAAN MELAWAN ARAH</div>
 
                     <div class="road-center-line"></div>
                     <div class="road-edge edge-top"></div>
@@ -251,32 +206,15 @@
 
                     <div class="traffic-layer" id="mainTraffic"></div>
 
-                    <!-- LIMA TIANG PENGHALANG -->
                     <div class="barrier-slots">
-                        <div class="barrier-post">
-                            <div class="post-light"></div>
-                        </div>
-
-                        <div class="barrier-post">
-                            <div class="post-light"></div>
-                        </div>
-
-                        <div class="barrier-post">
-                            <div class="post-light"></div>
-                        </div>
-
-                        <div class="barrier-post">
-                            <div class="post-light"></div>
-                        </div>
-
-                        <div class="barrier-post">
-                            <div class="post-light"></div>
-                        </div>
+                        <div class="barrier-post"><div class="post-light"></div></div>
+                        <div class="barrier-post"><div class="post-light"></div></div>
+                        <div class="barrier-post"><div class="post-light"></div></div>
+                        <div class="barrier-post"><div class="post-light"></div></div>
+                        <div class="barrier-post"><div class="post-light"></div></div>
                     </div>
 
-                    <div class="barrier-label" id="barrierLabel">
-                        AUTOMATIC BOLLARD
-                    </div>
+                    <div class="barrier-label" id="barrierLabel">AUTOMATIC BOLLARD</div>
 
                     <div class="road-overlay-message" id="roadMessage">
                         SIMULASI SIAP DIJALANKAN
@@ -285,7 +223,6 @@
                 </div>
 
                 <div class="barrier-information">
-
                     <div class="barrier-info-item">
                         <span class="info-indicator green-indicator"></span>
                         <div>
@@ -293,7 +230,6 @@
                             <small>Lima bollard otomatis</small>
                         </div>
                     </div>
-
                     <div class="barrier-info-item">
                         <span class="info-indicator blue-indicator"></span>
                         <div>
@@ -301,7 +237,6 @@
                             <small>Kendaraan dalam simulasi</small>
                         </div>
                     </div>
-
                     <div class="barrier-info-item">
                         <span class="info-indicator red-indicator"></span>
                         <div>
@@ -309,29 +244,21 @@
                             <small>Sistem peringatan</small>
                         </div>
                     </div>
-
                 </div>
 
             </div>
         </section>
 
-
-        <!-- HISTORY -->
         <section class="section" id="history">
-
             <div class="section-heading">
                 <div>
                     <h2>Riwayat Pelanggaran</h2>
                     <p>Daftar kendaraan yang terdeteksi melawan arah</p>
                 </div>
-
-                <button class="btn btn-secondary" id="clearHistoryButton">
-                    Hapus Riwayat
-                </button>
+                <button class="btn btn-secondary" id="clearHistoryButton">Hapus Riwayat</button>
             </div>
 
             <div class="history-card">
-
                 <table>
                     <thead>
                         <tr>
@@ -342,19 +269,14 @@
                             <th>STATUS</th>
                         </tr>
                     </thead>
-
                     <tbody id="historyBody">
                         <tr>
-                            <td colspan="5" class="empty-history">
-                                Belum ada pelanggaran terdeteksi
-                            </td>
+                            <td colspan="5" class="empty-history">Belum ada pelanggaran terdeteksi</td>
                         </tr>
                     </tbody>
                 </table>
-
             </div>
         </section>
-
 
         <footer>
             SMART SAFE © 2026 — Smart One-Way Prevention System
@@ -363,26 +285,15 @@
     </main>
 </div>
 
-
-<!-- ALARM POPUP -->
-<div class="alarm-popup" id="alarmPopup" style="display: none;">
-
+<div class="alarm-popup" id="alarmPopup">
     <div class="alarm-icon">⚠</div>
-
     <div>
         <strong>PERINGATAN PELANGGARAN!</strong>
-        <p>
-            Kendaraan melawan arah terdeteksi.
-            Penghalang otomatis diaktifkan.
-        </p>
+        <p>Kendaraan melawan arah terdeteksi. Penghalang otomatis diaktifkan.</p>
     </div>
-
     <button id="closeAlarm">×</button>
-
 </div>
 
-
 <script src="{{ url_for('static', filename='script.js') }}"></script>
-
 </body>
 </html>
