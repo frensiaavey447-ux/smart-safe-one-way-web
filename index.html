@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Smart Safe One-Way Traffic Prevention</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+</head>
+<body>
+<div class="app">
+<aside class="sidebar">
+  <div class="brand">SMART SAFE<br>ONE-WAY SYSTEM<small>Traffic Prevention Prototype</small></div>
+  <nav class="nav">
+    <button class="active" data-page="dashboard">▦ &nbsp; Dashboard</button>
+    <button data-page="camera">▣ &nbsp; Camera Monitoring</button>
+    <button data-page="alerts">⚑ &nbsp; Alert & Riwayat</button>
+    <button data-page="status">⚙ &nbsp; Status Sistem</button>
+  </nav>
+  <div class="side-note">Prototype demonstrasi.<br>Bukan perangkat pengendali lalu lintas sungguhan.</div>
+</aside>
+<main>
+  <div class="top"><div><h1 id="pageTitle">Dashboard</h1><div class="sub">Pemantauan dan pencegahan kendaraan melawan arah</div></div><div class="pill" id="systemPill">● SISTEM ONLINE</div></div>
+
+  <section class="page active" id="dashboard">
+    <div class="cards">
+      <div class="card"><div class="metric-label">Kendaraan terpantau</div><div class="metric" id="countVehicle">24</div><div class="metric-note">Simulasi hari ini</div></div>
+      <div class="card"><div class="metric-label">Pelanggaran terdeteksi</div><div class="metric" id="countViolation">2</div><div class="metric-note">Perlu perhatian petugas</div></div>
+      <div class="card"><div class="metric-label">Kamera</div><div class="metric" id="cameraMetric">Aktif</div><div class="metric-note">Pemantauan arah kendaraan</div></div>
+      <div class="card"><div class="metric-label">Mode keselamatan</div><div class="metric" id="safeMetric">Siaga</div><div class="metric-note">Penghalang tidak bergerak mendadak</div></div>
+    </div>
+    <div class="grid2">
+      <div class="panel"><h2>Ringkasan pemantauan</h2><div class="status-row"><span>Arah kendaraan</span><b id="directionSummary">Normal</b></div><div class="status-row"><span>Kamera</span><b><i class="dot" id="cameraDot"></i><span id="cameraText">Online</span></b></div><div class="status-row"><span>Sensor jarak</span><b><i class="dot" id="sensorDot"></i><span id="sensorText">Online</span></b></div><div class="status-row"><span>Pembatas fisik</span><b><i class="dot"></i>Posisi aman</b></div></div>
+      <div class="panel"><h2>Simulasi cepat</h2><p class="small">Pilih kondisi untuk melihat bagaimana aplikasi merespons deteksi kendaraan.</p><div class="controls"><button class="action" onclick="simulate('normal')">Kendaraan normal</button><button class="action danger" onclick="simulate('wrong')">Melawan arah</button></div><div class="controls"><button class="action secondary" onclick="simulate('near')">Kendaraan terlalu dekat</button><button class="action secondary" onclick="simulate('fault')">Simulasi kerusakan</button></div><div id="quickMessage" class="alert green">Sistem siap menerima simulasi.</div></div>
+    </div>
+  </section>
+
+  <section class="page" id="camera">
+    <div class="grid2">
+      <div class="panel"><h2>Area kamera — simulasi</h2><div class="camera-box"><div class="camera-label">CAM-01 • JALUR SATU ARAH</div><div class="road"><div class="car" id="car"></div></div><div class="overlay" id="cameraOverlay">Menunggu simulasi kendaraan...</div></div><div class="controls"><button class="action" onclick="simulate('normal')">Simulasikan arah benar</button><button class="action danger" onclick="simulate('wrong')">Simulasikan melawan arah</button><button class="action secondary" onclick="simulate('near')">Simulasikan terlalu dekat</button></div></div>
+      <div class="panel"><h2>Hasil deteksi</h2><div class="status-row"><span>Status kendaraan</span><b id="vehicleStatus">Belum ada deteksi</b></div><div class="status-row"><span>Arah terdeteksi</span><b id="directionStatus">—</b></div><div class="status-row"><span>Peringatan</span><b id="warningStatus">Tidak aktif</b></div><div class="status-row"><span>Respons pembatas</span><b id="barrierStatus">Posisi aman</b></div><div class="alert" id="cameraMessage">Ini adalah simulasi antarmuka, bukan analisis video AI sungguhan.</div></div>
+    </div>
+  </section>
+
+  <section class="page" id="alerts">
+    <div class="panel"><h2>Riwayat deteksi dan peringatan</h2><p class="small">Aktivitas simulasi akan tercatat di tabel ini.</p><table><thead><tr><th>Waktu</th><th>Kejadian</th><th>Status</th><th>Tindakan sistem</th></tr></thead><tbody id="history"><tr><td>—</td><td>Belum ada aktivitas</td><td>—</td><td>—</td></tr></tbody></table><div class="controls"><button class="action secondary" onclick="clearHistory()">Hapus riwayat simulasi</button></div></div>
+  </section>
+
+  <section class="page" id="status">
+    <div class="grid2">
+      <div class="panel"><h2>Status perangkat</h2><div class="status-row"><span>Kamera utama</span><b id="camState"><i class="dot"></i>Online</b></div><div class="status-row"><span>Sensor jarak</span><b id="sensorState"><i class="dot"></i>Online</b></div><div class="status-row"><span>Komunikasi</span><b><i class="dot"></i>Online</b></div><div class="status-row"><span>Pembatas fisik</span><b><i class="dot"></i>Posisi aman</b></div><div class="alert green" id="faultMessage">Semua komponen simulasi berfungsi normal.</div></div>
+      <div class="panel"><h2>Uji kondisi keselamatan</h2><p class="small">Ketika perangkat gagal, prototype menunjukkan mode aman. Pembatas tidak boleh menutup atau bergerak mendadak di depan kendaraan.</p><div class="controls"><button class="action danger" onclick="simulate('fault')">Uji kamera/sensor rusak</button><button class="action" onclick="simulate('reset')">Pulihkan sistem</button></div><div class="alert" id="failSafeMessage">Mode aman siap diuji.</div></div>
+    </div>
+  </section>
+</main>
+</div>
+<script src="js/script.js"></script>
+</body>
+</html>
