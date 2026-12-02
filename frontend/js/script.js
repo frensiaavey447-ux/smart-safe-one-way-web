@@ -1,1083 +1,946 @@
 
-/* =========================================================
-   SMART SAFE - AI TRAFFIC MONITORING
-   Webcam + Upload Video + YOLO + Alarm + Bollard Simulation
-   Sesuai dengan index.html dan app.py
-   ========================================================= */
+// ==========================================
+// SMART SAFE - WEBCAM + YOLO + SIMULATION
+// ==========================================
 
-const API = {
-    analyze: "/api/analyze",
-    health: "/api/health",
-    stats: "/api/stats",
-    violations: "/api/violations",
-    clearViolations: "/api/violations/clear",
-    resetTracking: "/api/reset-tracking"
-};
+const $ = id => document.getElementById(id);
 
-// =========================================================
-// GLOBAL VARIABLES
-// =========================================================
+const webcam = $("webcam");
+const webcamButton = $("webcamButton");
+const webcamPlaceholder = $("webcamPlaceholder");
+const aiCanvas = $("aiCanvas");
+const aiCtx = aiCanvas.getContext("2d");
+
+const mainTraffic = $("mainTraffic");
+const miniTraffic = $("miniTraffic");
+const barrier = document.querySelector(".barrier-slots");
+const miniBarrier = $("miniBarrier");
+
+const startButton = $("startButton");
+const wrongWayButton = $("wrongWayButton");
+const resetButton = $("resetButton");
 
 let webcamStream = null;
-let videoObjectURL = null;
-let analysisTimer = null;
-let statsTimer = null;
-
-let isAnalyzing = false;
-let isProcessing = false;
+let analyzeTimer = null;
+let analyzing = false;
+let aiAlarmActive = false;
+let lastSoundTime = 0;
 
 let audioContext = null;
-let alarmOscillator = null;
-let alarmInterval = null;
 
-let barrierIsRaised = false;
-let barrierClearTimer = null;
+let running = false;
+let animationFrame = null;
+let vehicles = [];
+let lastSpawn = 0;
 
-let currentSource = null;
-let latestZoneOccupied = false;
-let latestWrongWay = false;
+const vehicleTypes = [
+    { icon: "🏍️", name: "Motor" },
+    { icon: "🛵", name: "Motor" },
+    { icon: "🚗", name: "Mobil" },
+    { icon: "🚙", name: "Mobil" },
+    { icon: "🚕", name: "Taksi" }
+];
 
-let manualSimulationTimer = null;
 
-// =========================================================
-// DOM HELPERS
-// =========================================================
+// ==========================================
+// AUDIO WARNING
+// ==========================================
 
-function getElement(id) {
-    return document.getElementById(id);
-}
+// AudioContext dibuat saat pengguna menekan tombol webcam
+// agar browser mengizinkan pemutaran suara.
 
-function setCameraText(value) {
-    setText("cameraText", value);
-    setText("cameraOverviewText", value);
-}
+function prepareAudio() {
+    try {
+        if (!audioContext) {
+            audioContext = new (
+                window.AudioContext ||
+                window.webkitAudioContext
+            )();
+        }
 
-function setCameraText(value) {
-    // HTML kamu saat ini memiliki cameraText dua kali.
-    document.querySelectorAll('[id="cameraText"]').forEach(element => {
-        element.textContent = value;
-    });
-}
-
-function setCameraStatus(status, connected) {
-    setText("cameraMetric", status);
-    setText("camState", status);
-    setCameraText(connected ? "Kamera terhubung" : "Menunggu kamera");
-
-    const dot = getElement("cameraDot");
-    if (dot) {
-        dot.style.background = connected ? "#00d084" : "#888";
+        if (audioContext.state === "suspended") {
+            audioContext.resume();
+        }
+    } catch (error) {
+        console.error("Audio tidak tersedia:", error);
     }
 }
 
-function setAIStatus(status, active) {
-    setText("sensorText", status);
-    setText("sensorState", status);
+function playWarningSound() {
+    const now = Date.now();
 
-    const dot = getElement("sensorDot");
-    if (dot) {
-        dot.style.background = active ? "#00d084" : "#888";
+    // Hindari suara alarm diputar terlalu sering.
+    if (now - lastSoundTime < 3500) return;
+
+    lastSoundTime = now;
+
+    try {
+        prepareAudio();
+
+        if (!audioContext) return;
+
+        const startTime = audioContext.currentTime;
+
+        // Tiga bunyi peringatan.
+        for (let i = 0; i < 3; i++) {
+            const oscillator = audioContext.createOscillator();
+            const gain = audioContext.createGain();
+
+            const beepStart = startTime + i * 0.35;
+
+            oscillator.type = "square";
+            oscillator.frequency.setValueAtTime(
+                850,
+                beepStart
+            );
+
+            gain.gain.setValueAtTime(0, beepStart);
+            gain.gain.linearRampToValueAtTime(
+                0.12,
+                beepStart + 0.03
+            );
+            gain.gain.setValueAtTime(
+                0.12,
+                beepStart + 0.18
+            );
+            gain.gain.linearRampToValueAtTime(
+                0,
+                beepStart + 0.22
+            );
+
+            oscillator.connect(gain);
+            gain.connect(audioContext.destination);
+
+            oscillator.start(beepStart);
+            oscillator.stop(beepStart + 0.23);
+        }
+    } catch (error) {
+        console.error("Gagal memainkan alarm:", error);
     }
 }
 
-function setOverlay(message, visible = true) {
-    const overlay = getElement("cameraOverlay");
-    if (!overlay) return;
 
-    overlay.textContent = message;
-    overlay.style.display = visible ? "flex" : "none";
+// ==========================================
+// ALARM STATUS
+// ==========================================
+
+function activateAlarm() {
+    $("alarmStatus").textContent = "ALARM AKTIF";
+
+    const popup = $("alarmPopup");
+    popup.style.display = "flex";
+    popup.classList.add("show");
+
+    if (!aiAlarmActive) {
+        playWarningSound();
+    }
+
+    aiAlarmActive = true;
 }
 
-// =========================================================
-// INITIALIZATION
-// =========================================================
+function deactivateAlarm() {
+    aiAlarmActive = false;
 
-document.addEventListener("DOMContentLoaded", () => {
-    initializeDashboard();
+    $("alarmStatus").textContent = "ALARM NONAKTIF";
+
+    const popup = $("alarmPopup");
+    popup.classList.remove("show");
+    popup.style.display = "none";
+}
+
+$("closeAlarm").addEventListener("click", () => {
+    $("alarmPopup").classList.remove("show");
+    $("alarmPopup").style.display = "none";
 });
 
-function initializeDashboard() {
-    console.log("SMART SAFE initialized.");
 
-    setupNavigation();
-    setupVideoInput();
+// ==========================================
+// BARRIER CONTROL
+// ==========================================
 
-    loadStats();
-    loadHistory();
-    checkBackend();
+function raiseBarrier() {
+    barrier.classList.add("raised");
+    miniBarrier.classList.add("raised");
 
-    statsTimer = setInterval(() => {
-        loadStats();
-        checkBackend();
-    }, 5000);
-
-    setCameraStatus("OFFLINE", false);
-    setAIStatus("CHECKING", false);
-    setBarrier(false);
-
-    setText("directionSummary", "Waiting");
-    setText("vehicleStatus", "Waiting");
-    setText("directionStatus", "Waiting");
-    setText("warningStatus", "Safe");
-    setText("cameraMessage", "Menunggu proses deteksi.");
+    $("barrierStatus").textContent = "PENGHALANG NAIK";
+    $("barrierLabel").textContent = "BOLLARD ACTIVE";
+    $("barrierLabel").style.background = "#c52d32";
 }
 
-// =========================================================
-// PAGE NAVIGATION
-// =========================================================
+function lowerBarrier() {
+    barrier.classList.remove("raised");
+    miniBarrier.classList.remove("raised");
 
-function setupNavigation() {
-    const navButtons = document.querySelectorAll(".nav button");
-
-    navButtons.forEach(button => {
-        button.addEventListener("click", () => {
-            const pageName = button.dataset.page;
-
-            document.querySelectorAll(".nav button").forEach(item => {
-                item.classList.remove("active");
-            });
-
-            button.classList.add("active");
-
-            document.querySelectorAll(".page").forEach(page => {
-                page.classList.remove("active");
-            });
-
-            const selectedPage = getElement(`page-${pageName}`);
-            if (selectedPage) selectedPage.classList.add("active");
-
-            const titles = {
-                dashboard: "Dashboard",
-                camera: "Camera Monitoring",
-                alerts: "Alert & Riwayat",
-                status: "Status Sistem"
-            };
-
-            setText("pageTitle", titles[pageName] || "SMART SAFE");
-        });
-    });
+    $("barrierStatus").textContent = "PENGHALANG TURUN";
+    $("barrierLabel").textContent = "AUTOMATIC BOLLARD";
+    $("barrierLabel").style.background = "rgba(0,0,0,.55)";
 }
 
-// =========================================================
-// VIDEO INPUT
-// =========================================================
 
-function setupVideoInput() {
-    const input = getElement("videoInput");
+// ==========================================
+// WEBCAM
+// ==========================================
 
-    if (!input) return;
+webcamButton.addEventListener("click", async () => {
 
-    input.addEventListener("change", event => {
-        const file = event.target.files[0];
+    // Jika kamera sudah aktif, matikan.
+    if (webcamStream) {
+        stopWebcam();
+        return;
+    }
 
-        if (file) {
-            startUploadedVideo(file);
-        }
-
-        // Memungkinkan memilih file yang sama lagi.
-        input.value = "";
-    });
-}
-
-// =========================================================
-// START WEBCAM
-// =========================================================
-
-async function startCamera() {
     try {
-        if (!navigator.mediaDevices?.getUserMedia) {
-            alert("Browser tidak mendukung akses webcam.");
-            return;
+        prepareAudio();
+
+        if (!navigator.mediaDevices ||
+            !navigator.mediaDevices.getUserMedia) {
+            throw new Error(
+                "Browser tidak mendukung akses webcam. Gunakan localhost."
+            );
         }
 
-        stopVideoSource();
-
-        const video = getElement("cameraVideo");
-        if (!video) {
-            alert("Elemen cameraVideo tidak ditemukan.");
-            return;
-        }
+        webcamButton.disabled = true;
+        webcamButton.textContent = "Menghubungkan...";
 
         webcamStream = await navigator.mediaDevices.getUserMedia({
             video: {
-                width: { ideal: 1280 },
-                height: { ideal: 720 }
+                width: { ideal: 640 },
+                height: { ideal: 480 },
+                facingMode: "user"
             },
             audio: false
         });
 
-        video.srcObject = webcamStream;
-        video.removeAttribute("src");
-        video.loop = false;
-        video.muted = true;
-        video.playsInline = true;
+        webcam.srcObject = webcamStream;
 
-        await video.play();
+        await new Promise(resolve => {
+            webcam.onloadedmetadata = resolve;
+        });
 
-        currentSource = "webcam";
+        await webcam.play();
 
-        setCameraStatus("ONLINE", true);
-        setOverlay("", false);
+        webcamPlaceholder.style.display = "none";
+        webcam.style.display = "block";
 
-        setText("cameraMessage", "Webcam aktif. Tekan Start AI Detection.");
+        webcamButton.textContent = "Matikan Webcam";
+        $("webcamStatus").textContent = "● Webcam terhubung - AI aktif";
 
-        console.log("Webcam connected.");
+        // Samakan ukuran canvas dengan gambar webcam.
+        aiCanvas.width = webcam.videoWidth;
+        aiCanvas.height = webcam.videoHeight;
+
+        $("cameraDetection").textContent =
+            "MENUNGGU DETEKSI AI";
+
+        $("camera2Status").textContent =
+            "● AI sedang menganalisis";
+
+        // Mulai mengirim gambar webcam ke Flask.
+        analyzeWebcamFrame();
 
     } catch (error) {
-        console.error("Webcam error:", error);
-
-        setCameraStatus("OFFLINE", false);
+        console.error("WEBCAM ERROR:", error);
 
         alert(
-            "Webcam tidak dapat diakses. Pastikan izin kamera diberikan " +
-            "dan halaman dibuka melalui HTTPS atau localhost."
-        );
-    }
-}
-
-// =========================================================
-// UPLOAD VIDEO
-// =========================================================
-
-async function startUploadedVideo(file) {
-    try {
-        if (!file.type.startsWith("video/")) {
-            alert("File yang dipilih bukan video.");
-            return;
-        }
-
-        stopVideoSource();
-
-        const video = getElement("cameraVideo");
-        if (!video) return;
-
-        videoObjectURL = URL.createObjectURL(file);
-
-        video.srcObject = null;
-        video.src = videoObjectURL;
-        video.loop = true;
-        video.muted = true;
-        video.playsInline = true;
-
-        await video.play();
-
-        currentSource = "upload";
-
-        setCameraStatus("VIDEO READY", true);
-        setOverlay("", false);
-
-        setText(
-            "cameraMessage",
-            `Video ${file.name} berhasil dimuat. Tekan Start AI Detection.`
+            "Webcam gagal dibuka: " + error.message +
+            "\n\nPastikan izin kamera sudah diberikan."
         );
 
-        console.log("Video loaded:", file.name);
+        $("webcamStatus").textContent = "● Webcam gagal terhubung";
 
-    } catch (error) {
-        console.error("Upload video error:", error);
-        alert("Video tidak dapat diputar. Coba format MP4.");
+        webcamButton.textContent = "Aktifkan Webcam";
+
+    } finally {
+        webcamButton.disabled = false;
     }
-}
+});
 
-// =========================================================
-// STOP VIDEO SOURCE
-// =========================================================
 
-function stopVideoSource() {
-    stopAI();
+function stopWebcam() {
+    if (analyzeTimer) {
+        clearTimeout(analyzeTimer);
+        analyzeTimer = null;
+    }
 
     if (webcamStream) {
         webcamStream.getTracks().forEach(track => track.stop());
         webcamStream = null;
     }
 
-    const video = getElement("cameraVideo");
+    webcam.srcObject = null;
+    webcam.style.display = "none";
 
-    if (video) {
-        video.pause();
-        video.srcObject = null;
-        video.removeAttribute("src");
-        video.load();
-    }
+    webcamPlaceholder.style.display = "flex";
 
-    if (videoObjectURL) {
-        URL.revokeObjectURL(videoObjectURL);
-        videoObjectURL = null;
-    }
+    aiCtx.clearRect(0, 0, aiCanvas.width, aiCanvas.height);
 
-    currentSource = null;
+    aiCanvas.width = 0;
+    aiCanvas.height = 0;
 
+    webcamButton.textContent = "Aktifkan Webcam";
+
+    $("webcamStatus").textContent = "● Kamera belum terhubung";
+    $("cameraDetection").textContent = "TIDAK ADA PELANGGARAN";
+    $("camera2Status").textContent = "● Kamera berhenti";
+
+    miniTraffic.innerHTML = "";
+
+    lowerBarrier();
     deactivateAlarm();
-    clearBarrierTimer();
-    setBarrier(false);
 
-    setCameraStatus("OFFLINE", false);
-    setOverlay("Menunggu kamera atau video...", true);
+    $("roadMessage").textContent = "MENUNGGU KAMERA";
+    $("roadStatus").innerHTML =
+        '<span class="status-dot"></span> JALUR NORMAL';
 }
 
-// =========================================================
-// START AI DETECTION
-// =========================================================
 
-async function startAI() {
-    const video = getElement("cameraVideo");
+// ==========================================
+// SEND WEBCAM FRAME TO YOLO
+// ==========================================
 
-    if (!video || !currentSource) {
-        alert("Aktifkan webcam atau upload video terlebih dahulu.");
-        return;
-    }
+async function analyzeWebcamFrame() {
 
-    if (video.readyState < 2 || !video.videoWidth) {
-        alert("Video belum siap. Tunggu beberapa saat lalu coba lagi.");
-        return;
-    }
+    if (!webcamStream || !webcam.videoWidth) return;
 
-    if (isAnalyzing) return;
+    if (analyzing) return;
+
+    analyzing = true;
 
     try {
-        // Membuka izin audio setelah interaksi pengguna.
-        const AudioContextClass =
-            window.AudioContext || window.webkitAudioContext;
+        // Ambil gambar dari webcam.
+        const captureCanvas = document.createElement("canvas");
 
-        if (AudioContextClass && !audioContext) {
-            audioContext = new AudioContextClass();
-        }
-
-        if (audioContext?.state === "suspended") {
-            await audioContext.resume();
-        }
-
-        await resetBackendTracking();
-
-        isAnalyzing = true;
-
-        setAIStatus("ACTIVE", true);
-        setText("cameraMessage", "AI sedang menganalisis video...");
-        setOverlay("", false);
-
-        // Analisis langsung, lalu setiap 400 ms.
-        analyzeCurrentFrame();
-
-        analysisTimer = setInterval(() => {
-            analyzeCurrentFrame();
-        }, 400);
-
-        console.log("AI detection started.");
-
-    } catch (error) {
-        console.error("Start AI error:", error);
-        alert("AI gagal dimulai. Periksa koneksi backend.");
-    }
-}
-
-// =========================================================
-// STOP AI DETECTION
-// =========================================================
-
-function stopAI() {
-    isAnalyzing = false;
-
-    if (analysisTimer) {
-        clearInterval(analysisTimer);
-        analysisTimer = null;
-    }
-
-    isProcessing = false;
-
-    setAIStatus("INACTIVE", false);
-
-    deactivateAlarm();
-    clearBarrierTimer();
-    setBarrier(false);
-
-    latestWrongWay = false;
-    latestZoneOccupied = false;
-
-    setText("warningStatus", "Safe");
-    setText("directionStatus", "Stopped");
-    setText("barrierStatus", "STANDBY");
-    setText("cameraMessage", "AI Detection dihentikan.");
-
-    const canvas = getElement("aiCanvas");
-    if (canvas) {
-        const context = canvas.getContext("2d");
-        context.clearRect(0, 0, canvas.width, canvas.height);
-    }
-
-    console.log("AI detection stopped.");
-}
-
-// =========================================================
-// RESET BACKEND TRACKING
-// =========================================================
-
-async function resetBackendTracking() {
-    try {
-        await fetch(API.resetTracking, {
-            method: "POST"
-        });
-    } catch (error) {
-        console.warn("Tracking reset failed:", error);
-    }
-}
-
-// =========================================================
-// SEND VIDEO FRAME TO FLASK
-// =========================================================
-
-async function analyzeCurrentFrame() {
-    if (!isAnalyzing || isProcessing) return;
-
-    const video = getElement("cameraVideo");
-    const canvas = getElement("aiCanvas");
-
-    if (!video || !canvas) return;
-
-    if (video.readyState < 2 ||
-        video.videoWidth === 0 ||
-        video.videoHeight === 0) {
-        return;
-    }
-
-    isProcessing = true;
-
-    try {
-        const context = canvas.getContext("2d");
-
-        canvas.width = video.videoWidth;
-        canvas.height = video.videoHeight;
-
-        context.drawImage(
-            video,
-            0,
-            0,
-            canvas.width,
-            canvas.height
+        const width = 640;
+        const height = Math.round(
+            webcam.videoHeight * width / webcam.videoWidth
         );
 
-        const imageData = canvas.toDataURL("image/jpeg", 0.75);
+        captureCanvas.width = width;
+        captureCanvas.height = height;
 
-        const response = await fetch(API.analyze, {
+        const captureContext = captureCanvas.getContext("2d");
+
+        captureContext.drawImage(
+            webcam,
+            0,
+            0,
+            width,
+            height
+        );
+
+        const image = captureCanvas.toDataURL(
+            "image/jpeg",
+            0.75
+        );
+
+        // Kirim gambar ke backend Flask.
+        const response = await fetch("/api/analyze", {
             method: "POST",
             headers: {
                 "Content-Type": "application/json"
             },
             body: JSON.stringify({
-                image: imageData
+                image: image,
+                expected_direction: $("expectedDirection").value
             })
         });
 
         if (!response.ok) {
-            throw new Error(`Server error: ${response.status}`);
+            const errorText = await response.text();
+            throw new Error(
+                "Server error " + response.status + ": " + errorText
+            );
         }
 
         const data = await response.json();
 
         if (!data.success) {
-            throw new Error(data.error || "Analisis gagal.");
+            throw new Error(data.error || "Analisis YOLO gagal");
         }
 
+        // Gambar kotak deteksi.
+        drawDetections(data.detections, width, height);
+
+        // Update tampilan.
         updateDetectionInformation(data);
-        drawDetectionBoxes(data.detections || []);
-        handleWrongWayState(data);
+
+        // Update tampilan Camera 02.
+        updateMiniCamera(data.detections, width, height);
+
+        // Update penghalang dan alarm.
+        updateAIResponse(data);
 
     } catch (error) {
-        console.error("AI analysis error:", error);
-        setText("cameraMessage", `AI Error: ${error.message}`);
+        console.error("AI ANALYZE ERROR:", error);
+
+        $("webcamStatus").textContent =
+            "● Koneksi AI bermasalah";
+
+        $("camera2Status").textContent =
+            "● Gagal menerima data AI";
 
     } finally {
-        isProcessing = false;
+        analyzing = false;
+
+        // Analisis gambar berikutnya.
+        if (webcamStream) {
+            analyzeTimer = setTimeout(
+                analyzeWebcamFrame,
+                650
+            );
+        }
     }
 }
 
-// =========================================================
-// UPDATE DETECTION INFORMATION
-// =========================================================
 
-function updateDetectionInformation(data) {
-    const detections = data.detections || [];
-    const vehicleCount = data.vehicle_count ?? detections.length;
+// ==========================================
+// DRAW YOLO BOUNDING BOX
+// ==========================================
 
-    const wrongWayCount = detections.filter(
-        item => item.wrong_way
-    ).length;
+function drawDetections(detections, width, height) {
 
-    setText("countVehicle", vehicleCount);
-    setText("vehicleStatus", `${vehicleCount} kendaraan`);
-
-    setText(
-        "directionStatus",
-        wrongWayCount > 0 ? "Wrong Way" : "Normal / Analyzing"
-    );
-
-    setText(
-        "warningStatus",
-        wrongWayCount > 0 ? "DANGER" : "SAFE"
-    );
-
-    setText(
-        "directionSummary",
-        wrongWayCount > 0
-            ? `${wrongWayCount} Wrong Way`
-            : "Normal / Analyzing"
-    );
-
-    setText(
-        "cameraMessage",
-        vehicleCount > 0
-            ? `${vehicleCount} kendaraan sedang dipantau oleh AI.`
-            : "Belum ada kendaraan terdeteksi."
-    );
-
-    setText("systemPill", "AI MONITORING");
-
-    if (wrongWayCount > 0) {
-        setText(
-            "quickMessage",
-            `${wrongWayCount} kendaraan terdeteksi melawan arah!`
-        );
-    } else {
-        setText(
-            "quickMessage",
-            "Monitoring berjalan. Belum ada pelanggaran terdeteksi."
-        );
-    }
-}
-
-// =========================================================
-// DRAW YOLO BOUNDING BOXES
-// Backend mengirim box sebagai objek, bukan array.
-// =========================================================
-
-function drawDetectionBoxes(detections) {
-    const video = getElement("cameraVideo");
-    const canvas = getElement("aiCanvas");
-
-    if (!video || !canvas) return;
-
-    const context = canvas.getContext("2d");
-
-    if (
-        canvas.width !== video.videoWidth ||
-        canvas.height !== video.videoHeight
-    ) {
-        canvas.width = video.videoWidth;
-        canvas.height = video.videoHeight;
+    if (!aiCanvas.width || !aiCanvas.height) {
+        aiCanvas.width = width;
+        aiCanvas.height = height;
     }
 
-    context.clearRect(0, 0, canvas.width, canvas.height);
+    aiCtx.clearRect(
+        0,
+        0,
+        aiCanvas.width,
+        aiCanvas.height
+    );
 
     detections.forEach(item => {
-        const box = item.box || item.bbox;
-        if (!box) return;
 
-        let x1, y1, x2, y2;
+        const wrong = item.wrong_way;
 
-        if (Array.isArray(box)) {
-            [x1, y1, x2, y2] = box;
-        } else {
-            ({ x1, y1, x2, y2 } = box);
-        }
+        const color = wrong ? "#ff3030" : "#00e676";
 
-        if (![x1, y1, x2, y2].every(Number.isFinite)) return;
+        const x = item.x1;
+        const y = item.y1;
+        const w = item.x2 - item.x1;
+        const h = item.y2 - item.y1;
 
-        const wrongWay = Boolean(item.wrong_way);
+        // Kotak kendaraan.
+        aiCtx.strokeStyle = color;
+        aiCtx.lineWidth = 3;
 
-        context.strokeStyle = wrongWay ? "#ff3333" : "#00e676";
-        context.lineWidth = 3;
+        aiCtx.strokeRect(x, y, w, h);
 
-        context.strokeRect(
-            x1,
-            y1,
-            x2 - x1,
-            y2 - y1
-        );
-
+        // Label kendaraan.
         const label =
-            `${item.vehicle || "Vehicle"} ` +
-            `${item.confidence ?? 0}% ` +
-            `ID:${item.track_id ?? "-"} ` +
-            `${item.direction || ""}`;
+            item.vehicle +
+            " ID:" + item.id +
+            " " + Math.round(item.confidence * 100) + "%";
 
-        context.font = "bold 14px Arial";
+        aiCtx.font = "bold 15px Arial";
 
-        const textWidth = context.measureText(label).width;
-        const labelY = Math.max(0, y1 - 26);
+        const labelWidth = aiCtx.measureText(label).width + 12;
 
-        context.fillStyle = wrongWay ? "#d71920" : "#008f50";
+        aiCtx.fillStyle = color;
 
-        context.fillRect(
-            x1,
-            labelY,
-            textWidth + 12,
+        aiCtx.fillRect(
+            x,
+            Math.max(0, y - 25),
+            labelWidth,
             25
         );
 
-        context.fillStyle = "#ffffff";
-        context.fillText(
+        aiCtx.fillStyle = "#ffffff";
+
+        aiCtx.fillText(
             label,
-            x1 + 6,
-            labelY + 17
+            x + 6,
+            Math.max(17, y - 8)
         );
+
+        // Status arah.
+        if (wrong) {
+            aiCtx.fillStyle = "#ff3030";
+            aiCtx.font = "bold 17px Arial";
+
+            aiCtx.fillText(
+                "MELAWAN ARAH!",
+                x,
+                Math.min(height - 8, y + h + 22)
+            );
+        }
     });
 }
 
-// =========================================================
-// WRONG-WAY + BARRIER LOGIC
-// =========================================================
 
-function handleWrongWayState(data) {
-    const wrongWay = Boolean(data.wrong_way);
-    const zoneOccupied = Boolean(data.zone_occupied);
+// ==========================================
+// UPDATE DETECTION INFORMATION
+// ==========================================
 
-    latestWrongWay = wrongWay;
-    latestZoneOccupied = zoneOccupied;
+function updateDetectionInformation(data) {
 
-    // 1. Kendaraan melawan arah:
-    // Naikkan bollard dan aktifkan alarm.
-    if (wrongWay) {
-        clearBarrierTimer();
+    $("vehicleCount").textContent =
+        data.vehicle_count + " Kendaraan";
 
-        setBarrier(true);
+    $("cameraDetection").textContent =
+        data.vehicle_count + " Kendaraan Terdeteksi";
+
+    if (data.wrong_way_count > 0) {
+
+        $("roadStatus").innerHTML =
+            '<span class="status-dot" style="background:#ff3030"></span> PELANGGARAN TERDETEKSI';
+
+        $("camera2Status").textContent =
+            "⚠ Kendaraan melawan arah";
+
+        $("roadMessage").textContent =
+            "PERINGATAN! KENDARAAN MELAWAN ARAH TERDETEKSI";
+
+    } else {
+
+        $("roadStatus").innerHTML =
+            '<span class="status-dot"></span> JALUR NORMAL';
+
+        $("camera2Status").textContent =
+            "● AI monitoring aktif";
+
+        $("roadMessage").textContent =
+            "Kondisi jalan normal. Monitoring berlangsung.";
+    }
+
+    $("webcamStatus").textContent =
+        "● Webcam aktif - YOLO mendeteksi";
+}
+
+
+// ==========================================
+// UPDATE CAMERA 02
+// ==========================================
+
+function updateMiniCamera(detections, width, height) {
+
+    miniTraffic.innerHTML = "";
+
+    detections.forEach(item => {
+
+        const vehicle = document.createElement("span");
+
+        vehicle.className = "mini-vehicle";
+
+        const icons = {
+            "Mobil": "🚗",
+            "Motor": "🏍️",
+            "Bus": "🚌",
+            "Truk": "🚚"
+        };
+
+        vehicle.textContent = icons[item.vehicle] || "🚗";
+
+        vehicle.style.left =
+            (item.center_x / width * 100) + "%";
+
+        vehicle.style.top =
+            (item.center_y / height * 100) + "%";
+
+        if (item.wrong_way) {
+            vehicle.style.filter =
+                "drop-shadow(0 0 6px red)";
+        }
+
+        miniTraffic.appendChild(vehicle);
+    });
+}
+
+
+// ==========================================
+// AI BARRIER RESPONSE
+// ==========================================
+
+function updateAIResponse(data) {
+
+    if (data.wrong_way_count > 0) {
+
         activateAlarm();
 
-        setText("safeMetric", "BAHAYA");
-        setText("barrierStatus", "RAISED");
-        setText("warningStatus", "WRONG WAY");
+        if (data.safe_to_raise) {
 
-        return;
-    }
+            raiseBarrier();
 
-    // Tidak ada kendaraan melawan arah.
-    deactivateAlarm();
+            $("roadMessage").textContent =
+                "BOLLARD NAIK - KENDARAAN MELAWAN ARAH TERDETEKSI";
 
-    // 2. Area bollard masih ditempati kendaraan:
-    // Bollard tetap naik, tidak boleh diturunkan.
-    if (zoneOccupied && barrierIsRaised) {
-        clearBarrierTimer();
-
-        setText("safeMetric", "MENUNGGU");
-        setText("barrierStatus", "AREA OCCUPIED");
-
-        return;
-    }
-
-    // 3. Area kosong:
-    // Tunggu 3,5 detik sebelum bollard diturunkan.
-    if (barrierIsRaised && !zoneOccupied && !barrierClearTimer) {
-        barrierClearTimer = setTimeout(() => {
-            barrierClearTimer = null;
-
-            // Periksa kembali status terbaru sebelum menurunkan.
-            if (!latestWrongWay && !latestZoneOccupied) {
-                setBarrier(false);
-                setText("safeMetric", "AMAN");
-                setText("warningStatus", "SAFE");
-                setText("quickMessage", "Lalu lintas kembali normal.");
-            }
-        }, 3500);
-    }
-
-    if (!barrierIsRaised) {
-        setText("safeMetric", "AMAN");
-        setText("barrierStatus", "LOWERED");
-    }
-}
-
-// =========================================================
-// BOLLARD ANIMATION
-// =========================================================
-
-function setBarrier(raised) {
-    barrierIsRaised = raised;
-
-    const arm = getElement("barrierArm");
-    const lamp = getElement("barrierLamp");
-
-    if (arm) {
-        arm.classList.toggle("closed", raised);
-        arm.classList.toggle("raised", raised);
-    }
-
-    if (lamp) {
-        lamp.classList.toggle("danger", raised);
-        lamp.classList.toggle("safe", !raised);
-    }
-
-    setText(
-        "barrierStatus",
-        raised ? "RAISED" : "LOWERED"
-    );
-
-    setText(
-        "safeMetric",
-        raised ? "AKTIF" : "AMAN"
-    );
-
-    console.log(
-        raised
-            ? "SIMULATION: Bollard raised."
-            : "SIMULATION: Bollard lowered."
-    );
-}
-
-function clearBarrierTimer() {
-    if (barrierClearTimer) {
-        clearTimeout(barrierClearTimer);
-        barrierClearTimer = null;
-    }
-}
-
-// =========================================================
-// ALARM SOUND
-// =========================================================
-
-function activateAlarm() {
-    setText("warningStatus", "DANGER");
-    setText("quickMessage", "PERINGATAN! Kendaraan melawan arah terdeteksi.");
-
-    if (alarmOscillator) return;
-
-    try {
-        const AudioContextClass =
-            window.AudioContext || window.webkitAudioContext;
-
-        if (!AudioContextClass) return;
-
-        if (!audioContext) {
-            audioContext = new AudioContextClass();
-        }
-
-        if (audioContext.state === "suspended") {
-            audioContext.resume();
-        }
-
-        alarmOscillator = audioContext.createOscillator();
-
-        const gain = audioContext.createGain();
-
-        alarmOscillator.type = "square";
-        alarmOscillator.frequency.value = 880;
-        gain.gain.value = 0.045;
-
-        alarmOscillator.connect(gain);
-        gain.connect(audioContext.destination);
-
-        alarmOscillator.start();
-
-        let highTone = true;
-
-        alarmInterval = setInterval(() => {
-            if (!alarmOscillator || !audioContext) return;
-
-            highTone = !highTone;
-
-            alarmOscillator.frequency.setValueAtTime(
-                highTone ? 880 : 620,
-                audioContext.currentTime
-            );
-        }, 350);
-
-        // Simpan gain agar bisa dilepas saat alarm berhenti.
-        alarmOscillator._gain = gain;
-
-    } catch (error) {
-        console.error("Alarm error:", error);
-    }
-}
-
-function deactivateAlarm() {
-    if (alarmInterval) {
-        clearInterval(alarmInterval);
-        alarmInterval = null;
-    }
-
-    if (alarmOscillator) {
-        try {
-            alarmOscillator.stop();
-            alarmOscillator.disconnect();
-
-            if (alarmOscillator._gain) {
-                alarmOscillator._gain.disconnect();
-            }
-        } catch (error) {
-            console.warn("Alarm stop:", error);
-        }
-
-        alarmOscillator = null;
-    }
-}
-
-// =========================================================
-// MANUAL SIMULATION BUTTONS
-// =========================================================
-
-function simulate(type) {
-    clearTimeout(manualSimulationTimer);
-    clearBarrierTimer();
-
-    if (type === "normal") {
-        deactivateAlarm();
-        latestWrongWay = false;
-        latestZoneOccupied = false;
-
-        setBarrier(false);
-
-        setText("vehicleStatus", "1 kendaraan");
-        setText("directionStatus", "Normal");
-        setText("warningStatus", "SAFE");
-        setText("cameraMessage", "Simulasi kendaraan berjalan normal.");
-        setText("quickMessage", "Kendaraan berjalan sesuai arah.");
-
-        animateCar("normal-vehicle");
-
-        return;
-    }
-
-    if (type === "wrong") {
-        latestWrongWay = true;
-        latestZoneOccupied = true;
-
-        setBarrier(true);
-        activateAlarm();
-
-        setText("vehicleStatus", "1 kendaraan");
-        setText("directionStatus", "Wrong Way");
-        setText("warningStatus", "DANGER");
-        setText("cameraMessage", "Simulasi kendaraan melawan arah.");
-        setText("quickMessage", "PERINGATAN! Wrong-way terdeteksi.");
-
-        animateCar("wrong-way");
-
-        // Setelah beberapa detik, simulasi kendaraan meninggalkan zona.
-        manualSimulationTimer = setTimeout(() => {
-            latestWrongWay = false;
-            latestZoneOccupied = false;
-
-            deactivateAlarm();
-
-            handleWrongWayState({
-                wrong_way: false,
-                zone_occupied: false
-            });
-        }, 5000);
-
-        return;
-    }
-
-    if (type === "near") {
-        latestWrongWay = false;
-        latestZoneOccupied = true;
-
-        clearBarrierTimer();
-        setBarrier(true);
-        deactivateAlarm();
-
-        setText("vehicleStatus", "1 kendaraan");
-        setText("directionStatus", "Area bollard");
-        setText("warningStatus", "WAIT");
-        setText("cameraMessage", "Kendaraan masih berada di area penghalang.");
-        setText("quickMessage", "Bollard tetap naik sampai area kosong.");
-
-        manualSimulationTimer = setTimeout(() => {
-            latestZoneOccupied = false;
-
-            handleWrongWayState({
-                wrong_way: false,
-                zone_occupied: false
-            });
-        }, 5000);
-    }
-}
-
-function animateCar(className) {
-    const car = getElement("car");
-    if (!car) return;
-
-    car.classList.remove("normal-vehicle", "wrong-way");
-    void car.offsetWidth;
-    car.classList.add(className);
-
-    setTimeout(() => {
-        car.classList.remove(className);
-    }, 3000);
-}
-
-// =========================================================
-// BACKEND HEALTH
-// =========================================================
-
-async function checkBackend() {
-    try {
-        const response = await fetch(API.health);
-
-        if (!response.ok) {
-            throw new Error("Backend tidak tersedia.");
-        }
-
-        const data = await response.json();
-
-        if (data.ai_status === "active") {
-            setAIStatus(
-                isAnalyzing ? "ACTIVE" : "READY",
-                isAnalyzing
-            );
-
-            setText("faultMessage", "Backend dan model YOLO11n siap digunakan.");
         } else {
-            setAIStatus("OFFLINE", false);
-            setText("faultMessage", "Model YOLO belum berhasil dimuat.");
+
+            lowerBarrier();
+
+            $("roadMessage").textContent =
+                "PELANGGARAN TERDETEKSI - MENUNGGU AREA PENGHALANG AMAN";
         }
 
-        setText("systemPill", "SYSTEM ONLINE");
+    } else {
 
-    } catch (error) {
-        console.error("Backend health error:", error);
-
-        setText("systemPill", "BACKEND OFFLINE");
-        setText("faultMessage", "Tidak dapat terhubung ke Flask backend.");
-        setAIStatus("OFFLINE", false);
-    }
-
-    setText(
-        "failSafeMessage",
-        "SMART SAFE adalah prototipe akademik. Bollard hanya simulasi website."
-    );
-}
-
-// =========================================================
-// DASHBOARD STATISTICS
-// =========================================================
-
-async function loadStats() {
-    try {
-        const response = await fetch(API.stats);
-        if (!response.ok) return;
-
-        const data = await response.json();
-
-        setText("countViolation", data.total_violations ?? 0);
-
-    } catch (error) {
-        console.error("Load stats error:", error);
+        lowerBarrier();
+        deactivateAlarm();
     }
 }
 
-// =========================================================
-// VIOLATION HISTORY
-// =========================================================
 
-async function loadHistory() {
-    try {
-        const response = await fetch(API.violations);
-        if (!response.ok) return;
+// ==========================================
+// SIMULATION VEHICLES
+// ==========================================
 
-        const data = await response.json();
-        const violations = data.violations || [];
+function createVehicle(wrongWay = false) {
 
-        renderHistory(violations);
+    const type = vehicleTypes[
+        Math.floor(Math.random() * vehicleTypes.length)
+    ];
 
-    } catch (error) {
-        console.error("Load history error:", error);
+    const lane = Math.random() > 0.5 ? 39 : 61;
+
+    const element = document.createElement("div");
+
+    element.className = "vehicle";
+    element.textContent = type.icon;
+
+    if (wrongWay) {
+        element.classList.add("wrong-way");
+    }
+
+    mainTraffic.appendChild(element);
+
+    vehicles.push({
+        element,
+        type: type.name,
+        x: wrongWay ? 100 : -5,
+        y: lane,
+        speed: wrongWay ? 0.00024 : 0.00017,
+        direction: wrongWay ? -1 : 1,
+        wrongWay,
+        detected: false,
+        stopped: false
+    });
+
+    updateVehicleCountSimulation();
+}
+
+
+function updateVehicleCountSimulation() {
+    // Jangan menimpa jumlah kendaraan YOLO saat webcam aktif.
+    if (!webcamStream) {
+        $("vehicleCount").textContent =
+            vehicles.length + " Kendaraan";
     }
 }
 
-function renderHistory(violations) {
-    const historyBody = getElement("history");
-    if (!historyBody) return;
 
-    historyBody.innerHTML = "";
+function updateSimulationVehicle(vehicle) {
 
-    if (!violations.length) {
-        const row = document.createElement("tr");
+    vehicle.element.style.left = vehicle.x + "%";
+    vehicle.element.style.top = vehicle.y + "%";
+
+    vehicle.element.style.transform =
+        vehicle.direction === -1
+            ? "translate(-50%, -50%) scaleX(-1)"
+            : "translate(-50%, -50%)";
+}
+
+
+function detectSimulationWrongWay(vehicle) {
+
+    if (!vehicle.wrongWay || vehicle.detected) return;
+
+    if (vehicle.x <= 58 && vehicle.x >= 42) {
+
+        vehicle.detected = true;
+        vehicle.stopped = true;
+
+        raiseBarrier();
+        activateAlarm();
+
+        $("roadStatus").innerHTML =
+            '<span class="status-dot" style="background:red"></span> PELANGGARAN TERDETEKSI';
+
+        $("roadMessage").textContent =
+            "KENDARAAN SIMULASI MELAWAN ARAH TERDETEKSI";
+
+        addSimulationHistory(vehicle.type);
+    }
+}
+
+
+function addSimulationHistory(vehicleType) {
+
+    const tbody = $("historyBody");
+
+    const empty = tbody.querySelector(".empty-history");
+
+    if (empty) tbody.innerHTML = "";
+
+    const row = document.createElement("tr");
+
+    const values = [
+        new Date().toLocaleString("id-ID"),
+        "Camera 02",
+        vehicleType,
+        "Melawan Arah",
+        "TERDETEKSI"
+    ];
+
+    values.forEach(value => {
+
         const cell = document.createElement("td");
-
-        cell.colSpan = 4;
-        cell.textContent = "Belum ada riwayat pelanggaran.";
+        cell.textContent = value;
 
         row.appendChild(cell);
-        historyBody.appendChild(row);
+    });
 
+    tbody.prepend(row);
+}
+
+
+// ==========================================
+// SIMULATION LOOP
+// ==========================================
+
+function animationLoop(timestamp) {
+
+    if (!running) return;
+
+    if (timestamp - lastSpawn > 1300) {
+
+        createVehicle(false);
+
+        if (Math.random() > 0.55) {
+            createVehicle(false);
+        }
+
+        lastSpawn = timestamp;
+    }
+
+    vehicles.forEach(vehicle => {
+
+        if (!vehicle.stopped) {
+
+            vehicle.x += vehicle.direction *
+                vehicle.speed * 1000;
+
+            detectSimulationWrongWay(vehicle);
+        }
+
+        updateSimulationVehicle(vehicle);
+    });
+
+    vehicles = vehicles.filter(vehicle => {
+
+        const outside =
+            vehicle.x > 108 || vehicle.x < -8;
+
+        if (outside) {
+            vehicle.element.remove();
+        }
+
+        return !outside;
+    });
+
+    updateVehicleCountSimulation();
+
+    animationFrame = requestAnimationFrame(animationLoop);
+}
+
+
+function startSimulation() {
+
+    if (running) return;
+
+    running = true;
+    lastSpawn = 0;
+
+    $("roadMessage").classList.add("hidden");
+
+    startButton.textContent = "● Simulasi Berjalan";
+    startButton.disabled = true;
+
+    animationFrame = requestAnimationFrame(animationLoop);
+}
+
+
+function spawnWrongWay() {
+
+    if (!running) {
+        startSimulation();
+    }
+
+    createVehicle(true);
+}
+
+
+function resetSimulation() {
+
+    running = false;
+
+    if (animationFrame) {
+        cancelAnimationFrame(animationFrame);
+    }
+
+    vehicles.forEach(vehicle => vehicle.element.remove());
+
+    vehicles = [];
+
+    mainTraffic.innerHTML = "";
+
+    lowerBarrier();
+    deactivateAlarm();
+
+    $("roadStatus").innerHTML =
+        '<span class="status-dot"></span> JALUR NORMAL';
+
+    $("roadMessage").textContent =
+        "SIMULASI SIAP DIJALANKAN";
+
+    $("roadMessage").classList.remove("hidden");
+
+    startButton.textContent = "▶ Mulai Simulasi";
+    startButton.disabled = false;
+
+    updateVehicleCountSimulation();
+}
+
+
+// ==========================================
+// BUTTON EVENTS
+// ==========================================
+
+startButton.addEventListener("click", startSimulation);
+
+wrongWayButton.addEventListener("click", spawnWrongWay);
+
+resetButton.addEventListener("click", resetSimulation);
+
+
+// ==========================================
+// HISTORY FROM FLASK
+// ==========================================
+
+async function loadStats() {
+
+    try {
+
+        const response = await fetch("/api/stats");
+
+        if (!response.ok) return;
+
+        const data = await response.json();
+
+        $("totalViolations").textContent =
+            data.total_violations ?? 0;
+
+        $("todayViolations").textContent =
+            data.today_violations ?? 0;
+
+    } catch (error) {
+        console.error("Gagal mengambil statistik:", error);
+    }
+}
+
+
+async function loadHistory() {
+
+    try {
+
+        const response = await fetch("/api/violations");
+
+        if (!response.ok) return;
+
+        const data = await response.json();
+
+        const tbody = $("historyBody");
+
+        tbody.innerHTML = "";
+
+        if (!data.length) {
+            tbody.innerHTML =
+                '<tr><td colspan="5" class="empty-history">Belum ada pelanggaran terdeteksi</td></tr>';
+            return;
+        }
+
+        data.forEach(item => {
+
+            const row = document.createElement("tr");
+
+            const values = [
+                item.time || "-",
+                item.camera || "Camera 01",
+                item.vehicle || "-",
+                "Melawan Arah",
+                item.status || "Terdeteksi"
+            ];
+
+            values.forEach(value => {
+
+                const cell = document.createElement("td");
+                cell.textContent = value;
+
+                row.appendChild(cell);
+            });
+
+            tbody.appendChild(row);
+        });
+
+    } catch (error) {
+        console.error("Gagal mengambil riwayat:", error);
+    }
+}
+
+
+// ==========================================
+// CLEAR HISTORY
+// ==========================================
+
+$("clearHistoryButton").addEventListener("click", async () => {
+
+    if (!confirm("Yakin ingin menghapus seluruh riwayat?")) {
         return;
     }
 
-    violations.forEach(item => {
-        const row = document.createElement("tr");
-
-        const values = [
-            item.timestamp || "-",
-            item.vehicle || "-",
-            item.direction || "Wrong Way",
-            item.confidence != null
-                ? `${Number(item.confidence).toFixed(1)}%`
-                : "-"
-        ];
-
-        values.forEach(value => {
-            const cell = document.createElement("td");
-            cell.textContent = value;
-            row.appendChild(cell);
-        });
-
-        historyBody.appendChild(row);
-    });
-}
-
-// =========================================================
-// CLEAR HISTORY
-// =========================================================
-
-async function clearHistory() {
-    const confirmed = confirm(
-        "Yakin ingin menghapus seluruh riwayat pelanggaran?"
-    );
-
-    if (!confirmed) return;
-
     try {
-        const response = await fetch(API.clearViolations, {
-            method: "DELETE"
-        });
+
+        const response = await fetch(
+            "/api/violations/clear",
+            { method: "DELETE" }
+        );
 
         if (!response.ok) {
-            throw new Error("Gagal menghapus riwayat.");
+            throw new Error("Gagal menghapus riwayat");
         }
 
-        await loadHistory();
         await loadStats();
-
-        alert("Riwayat pelanggaran berhasil dihapus.");
+        await loadHistory();
 
     } catch (error) {
-        console.error("Clear history error:", error);
-        alert("Riwayat gagal dihapus.");
+        alert(error.message);
     }
-}
-
-// =========================================================
-// CLEANUP
-// =========================================================
-
-window.addEventListener("beforeunload", () => {
-    stopAI();
-
-    if (webcamStream) {
-        webcamStream.getTracks().forEach(track => track.stop());
-    }
-
-    if (videoObjectURL) {
-        URL.revokeObjectURL(videoObjectURL);
-    }
-
-    if (statsTimer) {
-        clearInterval(statsTimer);
-    }
-
-    if (manualSimulationTimer) {
-        clearTimeout(manualSimulationTimer);
-    }
-
-    deactivateAlarm();
 });
 
-console.log("SMART SAFE script loaded successfully.");
+
+// ==========================================
+// CLOCK
+// ==========================================
+
+function updateClock() {
+
+    const time = new Date().toLocaleTimeString("id-ID");
+
+    $("cameraTime").textContent = time;
+    $("simulationTime").textContent = time;
+}
+
+setInterval(updateClock, 1000);
+updateClock();
+
+
+// ==========================================
+// INITIALIZATION
+// ==========================================
+
+loadStats();
+loadHistory();
+resetSimulation();
+
+console.log("SMART SAFE: JavaScript berhasil dijalankan.");
