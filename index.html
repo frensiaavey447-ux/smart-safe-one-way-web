@@ -1,59 +1,326 @@
+
 <!DOCTYPE html>
 <html lang="id">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Smart Safe One-Way Traffic Prevention</title>
-<link rel="stylesheet" href="css/style.css">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SMART SAFE - AI Traffic Monitoring</title>
+
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='css/style.css') }}">
 </head>
-</head>
+
 <body>
+
 <div class="app">
-<aside class="sidebar">
-  <div class="brand">SMART SAFE<br>ONE-WAY SYSTEM<small>Traffic Prevention Prototype</small></div>
-  <nav class="nav">
-    <button class="active" data-page="dashboard">▦ &nbsp; Dashboard</button>
-    <button data-page="camera">▣ &nbsp; Camera Monitoring</button>
-    <button data-page="alerts">⚑ &nbsp; Alert & Riwayat</button>
-    <button data-page="status">⚙ &nbsp; Status Sistem</button>
-  </nav>
-  <div class="side-note">Prototype demonstrasi.<br>Bukan perangkat pengendali lalu lintas sungguhan.</div>
-</aside>
-<main>
-  <div class="top"><div><h1 id="pageTitle">Dashboard</h1><div class="sub">Pemantauan dan pencegahan kendaraan melawan arah</div></div><div class="pill" id="systemPill">● SISTEM ONLINE</div></div>
 
-  <section class="page active" id="dashboard">
-    <div class="cards">
-      <div class="card"><div class="metric-label">Kendaraan terpantau</div><div class="metric" id="countVehicle">24</div><div class="metric-note">Simulasi hari ini</div></div>
-      <div class="card"><div class="metric-label">Pelanggaran terdeteksi</div><div class="metric" id="countViolation">2</div><div class="metric-note">Perlu perhatian petugas</div></div>
-      <div class="card"><div class="metric-label">Kamera</div><div class="metric" id="cameraMetric">Aktif</div><div class="metric-note">Pemantauan arah kendaraan</div></div>
-      <div class="card"><div class="metric-label">Mode keselamatan</div><div class="metric" id="safeMetric">Siaga</div><div class="metric-note">Penghalang tidak bergerak mendadak</div></div>
-    </div>
-    <div class="grid2">
-      <div class="panel"><h2>Ringkasan pemantauan</h2><div class="status-row"><span>Arah kendaraan</span><b id="directionSummary">Normal</b></div><div class="status-row"><span>Kamera</span><b><i class="dot" id="cameraDot"></i><span id="cameraText">Online</span></b></div><div class="status-row"><span>Sensor jarak</span><b><i class="dot" id="sensorDot"></i><span id="sensorText">Online</span></b></div><div class="status-row"><span>Pembatas fisik</span><b><i class="dot"></i>Posisi aman</b></div></div>
-      <div class="panel"><h2>Simulasi cepat</h2><p class="small">Pilih kondisi untuk melihat bagaimana aplikasi merespons deteksi kendaraan.</p><div class="controls"><button class="action" onclick="simulate('normal')">Kendaraan normal</button><button class="action danger" onclick="simulate('wrong')">Melawan arah</button></div><div class="controls"><button class="action secondary" onclick="simulate('near')">Kendaraan terlalu dekat</button><button class="action secondary" onclick="simulate('fault')">Simulasi kerusakan</button></div><div id="quickMessage" class="alert green">Sistem siap menerima simulasi.</div></div>
-    </div>
-  </section>
+    <!-- SIDEBAR -->
+    <aside class="sidebar">
+        <div class="brand">
+            <h2>SMART SAFE</h2>
+            <p>AI Traffic Monitoring</p>
+        </div>
 
-  <section class="page" id="camera">
-    <div class="grid2">
-      <div class="panel"><h2>Area kamera — simulasi</h2><div class="camera-box"><div class="camera-label">CAM-01 • JALUR SATU ARAH</div><div class="road"><div class="car" id="car"></div></div><div class="overlay" id="cameraOverlay">Menunggu simulasi kendaraan...</div></div><div class="controls"><button class="action" onclick="simulate('normal')">Simulasikan arah benar</button><button class="action danger" onclick="simulate('wrong')">Simulasikan melawan arah</button><button class="action secondary" onclick="simulate('near')">Simulasikan terlalu dekat</button></div></div>
-      <div class="panel"><h2>Hasil deteksi</h2><div class="status-row"><span>Status kendaraan</span><b id="vehicleStatus">Belum ada deteksi</b></div><div class="status-row"><span>Arah terdeteksi</span><b id="directionStatus">—</b></div><div class="status-row"><span>Peringatan</span><b id="warningStatus">Tidak aktif</b></div><div class="status-row"><span>Respons pembatas</span><b id="barrierStatus">Posisi aman</b></div><div class="alert" id="cameraMessage">Ini adalah simulasi antarmuka, bukan analisis video AI sungguhan.</div></div>
-    </div>
-  </section>
+        <nav class="nav">
+            <button class="active" data-page="dashboard">Dashboard</button>
+            <button data-page="camera">Camera Monitoring</button>
+            <button data-page="alerts">Alert & Riwayat</button>
+            <button data-page="status">Status Sistem</button>
+        </nav>
 
-  <section class="page" id="alerts">
-    <div class="panel"><h2>Riwayat deteksi dan peringatan</h2><p class="small">Aktivitas simulasi akan tercatat di tabel ini.</p><table><thead><tr><th>Waktu</th><th>Kejadian</th><th>Status</th><th>Tindakan sistem</th></tr></thead><tbody id="history"><tr><td>—</td><td>Belum ada aktivitas</td><td>—</td><td>—</td></tr></tbody></table><div class="controls"><button class="action secondary" onclick="clearHistory()">Hapus riwayat simulasi</button></div></div>
-  </section>
+        <div class="side-note">
+            <strong>SMART SAFE</strong>
+            <p>One-Way Prevention System</p>
+            <small>Academic Web Prototype</small>
+        </div>
+    </aside>
 
-  <section class="page" id="status">
-    <div class="grid2">
-      <div class="panel"><h2>Status perangkat</h2><div class="status-row"><span>Kamera utama</span><b id="camState"><i class="dot"></i>Online</b></div><div class="status-row"><span>Sensor jarak</span><b id="sensorState"><i class="dot"></i>Online</b></div><div class="status-row"><span>Komunikasi</span><b><i class="dot"></i>Online</b></div><div class="status-row"><span>Pembatas fisik</span><b><i class="dot"></i>Posisi aman</b></div><div class="alert green" id="faultMessage">Semua komponen simulasi berfungsi normal.</div></div>
-      <div class="panel"><h2>Uji kondisi keselamatan</h2><p class="small">Ketika perangkat gagal, prototype menunjukkan mode aman. Pembatas tidak boleh menutup atau bergerak mendadak di depan kendaraan.</p><div class="controls"><button class="action danger" onclick="simulate('fault')">Uji kamera/sensor rusak</button><button class="action" onclick="simulate('reset')">Pulihkan sistem</button></div><div class="alert" id="failSafeMessage">Mode aman siap diuji.</div></div>
-    </div>
-  </section>
-</main>
+    <!-- MAIN CONTENT -->
+    <main class="main">
+
+        <header class="top">
+            <div>
+                <h1 id="pageTitle">Dashboard</h1>
+                <p class="sub">AI-Based One-Way Traffic Monitoring System</p>
+            </div>
+
+            <div class="pill" id="systemPill">SYSTEM READY</div>
+        </header>
+
+        <!-- DASHBOARD -->
+        <section class="page active" id="page-dashboard">
+
+            <div class="cards">
+
+                <div class="card">
+                    <p class="metric-label">Total Kendaraan</p>
+                    <h2 class="metric" id="countVehicle">0</h2>
+                    <p class="metric-note">Kendaraan terdeteksi AI</p>
+                </div>
+
+                <div class="card">
+                    <p class="metric-label">Total Pelanggaran</p>
+                    <h2 class="metric" id="countViolation">0</h2>
+                    <p class="metric-note">Wrong-way detection</p>
+                </div>
+
+                <div class="card">
+                    <p class="metric-label">Camera Status</p>
+                    <h2 class="metric" id="cameraMetric">OFFLINE</h2>
+                    <p class="metric-note" id="cameraText">Menunggu kamera</p>
+                </div>
+
+                <div class="card">
+                    <p class="metric-label">Barrier Status</p>
+                    <h2 class="metric" id="safeMetric">AMAN</h2>
+                    <p class="metric-note">Simulasi bollard</p>
+                </div>
+
+            </div>
+
+            <div class="grid2">
+
+                <div class="panel">
+                    <h3>System Overview</h3>
+
+                    <div class="status-row">
+                        <span>Camera Monitoring</span>
+                        <span><i class="dot" id="cameraDot"></i> <span id="cameraOverviewText">Offline</span></span>
+                    </div>
+
+                    <div class="status-row">
+                        <span>AI Detection</span>
+                        <span><i class="dot" id="sensorDot"></i> <span id="sensorText">Checking...</span></span>
+                    </div>
+
+                    <div class="status-row">
+                        <span>Traffic Direction</span>
+                        <strong id="directionSummary">Waiting</strong>
+                    </div>
+                </div>
+
+                <div class="panel">
+                    <h3>Latest System Alert</h3>
+                    <div class="alert" id="quickMessage">
+                        Sistem siap melakukan monitoring.
+                    </div>
+                </div>
+
+            </div>
+
+        </section>
+
+        <!-- CAMERA MONITORING -->
+        <section class="page" id="page-camera">
+
+            <div class="panel">
+                <h3>Live Camera Monitoring</h3>
+                <p class="small">
+                    Camera 01 - AI Vehicle Detection
+                </p>
+
+                <div class="camera-box"
+                     style="position:relative; overflow:hidden;">
+
+                    <div class="camera-label">
+                        CAM-01 • AI VEHICLE MONITORING
+                    </div>
+
+                    <video id="cameraVideo"
+                           autoplay
+                           muted
+                           playsinline
+                           style="width:100%; display:block; background:#111;">
+                    </video>
+
+                    <canvas id="aiCanvas"
+                            style="position:absolute; inset:0; width:100%; height:100%; pointer-events:none;">
+                    </canvas>
+
+                    <div class="overlay" id="cameraOverlay">
+                        Menunggu kamera atau video...
+                    </div>
+
+                </div>
+
+                <div class="controls">
+
+                    <button class="action"
+                            onclick="startCamera()">
+                        Aktifkan Webcam
+                    </button>
+
+                    <button class="action secondary"
+                            onclick="document.getElementById('videoInput').click()">
+                        Upload Video
+                    </button>
+
+                    <button class="action"
+                            onclick="startAI()">
+                        Start AI Detection
+                    </button>
+
+                    <button class="action danger"
+                            onclick="stopAI()">
+                        Stop AI
+                    </button>
+
+                    <input type="file"
+                           id="videoInput"
+                           accept="video/*"
+                           style="display:none;">
+
+                </div>
+
+            </div>
+
+            <div class="grid2">
+
+                <div class="panel">
+                    <h3>AI Detection Results</h3>
+
+                    <div class="status-row">
+                        <span>Vehicle Detection</span>
+                        <strong id="vehicleStatus">Waiting</strong>
+                    </div>
+
+                    <div class="status-row">
+                        <span>Traffic Direction</span>
+                        <strong id="directionStatus">Waiting</strong>
+                    </div>
+
+                    <div class="status-row">
+                        <span>Warning Status</span>
+                        <strong id="warningStatus">Safe</strong>
+                    </div>
+
+                    <div class="status-row">
+                        <span>Bollard Status</span>
+                        <strong id="barrierStatus">STANDBY</strong>
+                    </div>
+
+                    <p class="small" id="cameraMessage">
+                        Menunggu proses deteksi.
+                    </p>
+                </div>
+
+                <div class="panel">
+                    <h3>Bollard Simulation</h3>
+
+                    <div class="road">
+                        <div class="car" id="car"></div>
+                        <div class="barrier-arm" id="barrierArm"></div>
+                        <div class="barrier-lamp" id="barrierLamp"></div>
+                    </div>
+
+                    <p class="small">
+                        Simulasi penghalang otomatis berdasarkan hasil AI.
+                    </p>
+
+                    <div class="controls">
+                        <button class="action"
+                                onclick="simulate('normal')">
+                            Test Normal
+                        </button>
+
+                        <button class="action danger"
+                                onclick="simulate('wrong')">
+                            Test Wrong Way
+                        </button>
+
+                        <button class="action secondary"
+                                onclick="simulate('near')">
+                            Test Vehicle Near
+                        </button>
+                    </div>
+                </div>
+
+            </div>
+
+        </section>
+
+        <!-- ALERT & HISTORY -->
+        <section class="page" id="page-alerts">
+
+            <div class="panel">
+                <h3>Violation History</h3>
+                <p class="small">
+                    Daftar kendaraan yang terdeteksi melanggar arah.
+                </p>
+
+                <div style="overflow-x:auto;">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Waktu</th>
+                                <th>Kendaraan</th>
+                                <th>Arah</th>
+                                <th>Confidence</th>
+                            </tr>
+                        </thead>
+
+                        <tbody id="history">
+                            <tr>
+                                <td colspan="4">
+                                    Belum ada riwayat pelanggaran.
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+        </section>
+
+        <!-- SYSTEM STATUS -->
+        <section class="page" id="page-status">
+
+            <div class="grid2">
+
+                <div class="panel">
+                    <h3>Device Monitoring</h3>
+
+                    <div class="status-row">
+                        <span>Camera</span>
+                        <strong id="camState">OFFLINE</strong>
+                    </div>
+
+                    <div class="status-row">
+                        <span>AI Model</span>
+                        <strong id="sensorState">CHECKING</strong>
+                    </div>
+
+                    <div class="status-row">
+                        <span>Bollard Simulation</span>
+                        <strong>READY</strong>
+                    </div>
+                </div>
+
+                <div class="panel">
+                    <h3>System Information</h3>
+
+                    <p id="faultMessage">
+                        Memeriksa kondisi sistem...
+                    </p>
+
+                    <p id="failSafeMessage">
+                        Prototype simulation only.
+                    </p>
+                </div>
+
+            </div>
+
+        </section>
+
+        <footer>
+            SMART SAFE · Academic Prototype · Barrier Simulation Only
+        </footer>
+
+    </main>
+
 </div>
-<script src="js/script.js"></script>
+
+<script src="{{ url_for('static', filename='js/script.js') }}"></script>
+
 </body>
 </html>
