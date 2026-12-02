@@ -4,669 +4,321 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>SMART SAFE | AI Traffic Monitoring</title>
+    <title>SMART SAFE - AI Traffic Monitoring</title>
 
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='css/style.css') }}">
 </head>
 
 <body>
 
-<div class="app-container">
+<div class="app">
 
     <!-- SIDEBAR -->
     <aside class="sidebar">
         <div class="brand">
-            <div class="brand-icon">
-                <i class="fa-solid fa-shield-halved"></i>
-            </div>
-            <div>
-                <h2>SMART<span>SAFE</span></h2>
-                <small>AI TRAFFIC SYSTEM</small>
-            </div>
+            <h2>SMART SAFE</h2>
+            <p>AI Traffic Monitoring</p>
         </div>
 
-        <div class="sidebar-label">MAIN MENU</div>
-
-        <nav class="navigation">
-            <a href="#dashboard" class="nav-link active">
-                <i class="fa-solid fa-border-all"></i>
-                <span>Dashboard</span>
-            </a>
-
-            <a href="#cameras" class="nav-link">
-                <i class="fa-solid fa-video"></i>
-                <span>Live Cameras</span>
-            </a>
-
-            <a href="#simulation" class="nav-link">
-                <i class="fa-solid fa-road-barrier"></i>
-                <span>Barrier Simulation</span>
-            </a>
-
-            <a href="#history" class="nav-link">
-                <i class="fa-solid fa-clock-rotate-left"></i>
-                <span>Violation History</span>
-            </a>
-
-            <a href="#devices" class="nav-link">
-                <i class="fa-solid fa-microchip"></i>
-                <span>Device Monitoring</span>
-            </a>
+        <nav class="nav">
+            <button class="active" data-page="dashboard">Dashboard</button>
+            <button data-page="camera">Camera Monitoring</button>
+            <button data-page="alerts">Alert & Riwayat</button>
+            <button data-page="status">Status Sistem</button>
         </nav>
 
-        <div class="sidebar-bottom">
-            <div class="system-mini-card">
-                <div class="mini-status">
-                    <span class="status-dot" id="sidebarStatusDot"></span>
-                    <span id="sidebarSystemStatus">Connecting...</span>
-                </div>
-                <p>SMART SAFE Prototype</p>
-                <small>Academic Project · 2026</small>
-            </div>
+        <div class="side-note">
+            <strong>SMART SAFE</strong>
+            <p>One-Way Prevention System</p>
+            <small>Academic Web Prototype</small>
         </div>
     </aside>
 
-
     <!-- MAIN CONTENT -->
-    <main class="main-content">
+    <main class="main">
 
-        <!-- TOPBAR -->
-        <header class="topbar">
+        <header class="top">
             <div>
-                <div class="breadcrumb">SMART SAFE / <span>Monitoring Center</span></div>
-                <h1>Traffic Monitoring Center</h1>
-                <p class="topbar-subtitle">AI-powered wrong-way vehicle detection system</p>
+                <h1 id="pageTitle">Dashboard</h1>
+                <p class="sub">AI-Based One-Way Traffic Monitoring System</p>
             </div>
 
-            <div class="topbar-right">
-                <div class="live-indicator">
-                    <span class="status-dot"></span>
-                    SYSTEM ONLINE
-                </div>
-
-                <div class="date-display">
-                    <i class="fa-regular fa-calendar"></i>
-                    <span id="currentDate">--</span>
-                </div>
-            </div>
+            <div class="pill" id="systemPill">SYSTEM READY</div>
         </header>
 
-
         <!-- DASHBOARD -->
-        <section id="dashboard" class="page-section">
+        <section class="page active" id="page-dashboard">
 
-            <div class="section-heading">
-                <div>
-                    <h2>System Overview</h2>
-                    <p>Real-time traffic monitoring and system performance</p>
+            <div class="cards">
+
+                <div class="card">
+                    <p class="metric-label">Total Kendaraan</p>
+                    <h2 class="metric" id="countVehicle">0</h2>
+                    <p class="metric-note">Kendaraan terdeteksi AI</p>
                 </div>
 
-                <div class="update-label">
-                    <span class="status-dot"></span>
-                    Live Monitoring
-                </div>
-            </div>
-
-
-            <!-- STATISTICS -->
-            <div class="stats-grid">
-
-                <div class="stat-card">
-                    <div class="stat-top">
-                        <div class="stat-icon blue">
-                            <i class="fa-solid fa-car"></i>
-                        </div>
-                        <span class="stat-tag">AI DETECTION</span>
-                    </div>
-                    <h3 id="vehicleCount">0</h3>
-                    <p>Detected Vehicles</p>
-                    <div class="stat-footer">
-                        <i class="fa-solid fa-eye"></i>
-                        Camera 01 Monitoring
-                    </div>
+                <div class="card">
+                    <p class="metric-label">Total Pelanggaran</p>
+                    <h2 class="metric" id="countViolation">0</h2>
+                    <p class="metric-note">Wrong-way detection</p>
                 </div>
 
-                <div class="stat-card">
-                    <div class="stat-top">
-                        <div class="stat-icon red">
-                            <i class="fa-solid fa-triangle-exclamation"></i>
-                        </div>
-                        <span class="stat-tag">WARNING</span>
-                    </div>
-                    <h3 id="totalViolations">0</h3>
-                    <p>Total Violations</p>
-                    <div class="stat-footer">
-                        <i class="fa-solid fa-database"></i>
-                        Stored in Database
-                    </div>
+                <div class="card">
+                    <p class="metric-label">Camera Status</p>
+                    <h2 class="metric" id="cameraMetric">OFFLINE</h2>
+                    <p class="metric-note" id="cameraText">Menunggu kamera</p>
                 </div>
 
-                <div class="stat-card">
-                    <div class="stat-top">
-                        <div class="stat-icon green">
-                            <i class="fa-solid fa-brain"></i>
-                        </div>
-                        <span class="stat-tag">ARTIFICIAL INTELLIGENCE</span>
-                    </div>
-                    <h3 id="aiStatus">ACTIVE</h3>
-                    <p>AI Detection Engine</p>
-                    <div class="stat-footer">
-                        <i class="fa-solid fa-circle-check"></i>
-                        YOLO11n Model
-                    </div>
-                </div>
-
-                <div class="stat-card">
-                    <div class="stat-top">
-                        <div class="stat-icon cyan">
-                            <i class="fa-solid fa-road-barrier"></i>
-                        </div>
-                        <span class="stat-tag">SIMULATION</span>
-                    </div>
-                    <h3 id="barrierStatus">LOWERED</h3>
-                    <p>Rising Bollard Status</p>
-                    <div class="stat-footer">
-                        <i class="fa-solid fa-camera"></i>
-                        Camera 02 Monitoring
-                    </div>
+                <div class="card">
+                    <p class="metric-label">Barrier Status</p>
+                    <h2 class="metric" id="safeMetric">AMAN</h2>
+                    <p class="metric-note">Simulasi bollard</p>
                 </div>
 
             </div>
 
+            <div class="grid2">
 
-            <!-- ALERT BANNER -->
-            <div class="alert-banner" id="alertBanner">
-                <div class="alert-icon">
-                    <i class="fa-solid fa-shield-halved"></i>
+                <div class="panel">
+                    <h3>System Overview</h3>
+
+                    <div class="status-row">
+                        <span>Camera Monitoring</span>
+                        <span><i class="dot" id="cameraDot"></i> <span id="cameraOverviewText">Offline</span></span>
+                    </div>
+
+                    <div class="status-row">
+                        <span>AI Detection</span>
+                        <span><i class="dot" id="sensorDot"></i> <span id="sensorText">Checking...</span></span>
+                    </div>
+
+                    <div class="status-row">
+                        <span>Traffic Direction</span>
+                        <strong id="directionSummary">Waiting</strong>
+                    </div>
                 </div>
 
-                <div class="alert-message">
-                    <strong id="alertTitle">System is operating normally</strong>
-                    <p id="alertDescription">No wrong-way vehicle detected. Monitoring is active.</p>
-                </div>
-
-                <span class="alert-status" id="alertStatus">NORMAL</span>
-            </div>
-
-        </section>
-
-
-        <!-- LIVE CAMERAS -->
-        <section id="cameras" class="page-section">
-
-            <div class="section-heading">
-                <div>
-                    <h2>Live Camera Monitoring</h2>
-                    <p>Two-camera surveillance and AI monitoring system</p>
-                </div>
-                <span class="section-badge">
-                    <i class="fa-solid fa-video"></i> 2 CAMERAS
-                </span>
-            </div>
-
-
-            <div class="camera-grid">
-
-                <!-- CAMERA 01 -->
-                <div class="panel camera-panel">
-
-                    <div class="panel-header">
-                        <div class="camera-title">
-                            <div class="camera-number">01</div>
-                            <div>
-                                <h3>AI Vehicle Detection</h3>
-                                <p>Road surveillance · Direction analysis</p>
-                            </div>
-                        </div>
-
-                        <span class="camera-status" id="camera1Status">
-                            <span class="status-dot"></span> OFFLINE
-                        </span>
+                <div class="panel">
+                    <h3>Latest System Alert</h3>
+                    <div class="alert" id="quickMessage">
+                        Sistem siap melakukan monitoring.
                     </div>
-
-                    <div class="camera-screen">
-                        <video id="cameraFeed1" autoplay playsinline muted></video>
-                        <canvas id="aiCanvas"></canvas>
-
-                        <div class="camera-overlay">
-                            <span><i class="fa-solid fa-circle"></i> CAMERA 01</span>
-                            <span id="camera1Time">00:00:00</span>
-                        </div>
-
-                        <div class="camera-placeholder" id="camera1Placeholder">
-                            <i class="fa-solid fa-video-slash"></i>
-                            <strong>Camera 01 Offline</strong>
-                            <p>Start camera to begin AI vehicle detection</p>
-                        </div>
-                    </div>
-
-                    <div class="camera-info">
-                        <div>
-                            <small>DETECTED VEHICLES</small>
-                            <strong id="cameraVehicleCount">0</strong>
-                        </div>
-                        <div>
-                            <small>AI CONFIDENCE</small>
-                            <strong id="cameraConfidence">--%</strong>
-                        </div>
-                        <div>
-                            <small>DETECTION MODE</small>
-                            <strong>YOLO11n</strong>
-                        </div>
-                    </div>
-
-                    <div class="camera-controls">
-                        <button class="btn btn-primary" id="startCamera1">
-                            <i class="fa-solid fa-play"></i> Start Camera
-                        </button>
-
-                        <button class="btn btn-secondary" id="stopCamera1">
-                            <i class="fa-solid fa-stop"></i> Stop
-                        </button>
-                    </div>
-
-                </div>
-
-
-                <!-- CAMERA 02 -->
-                <div class="panel camera-panel">
-
-                    <div class="panel-header">
-                        <div class="camera-title">
-                            <div class="camera-number purple">02</div>
-                            <div>
-                                <h3>Barrier Monitoring</h3>
-                                <p>Rising bollard · Safety zone monitoring</p>
-                            </div>
-                        </div>
-
-                        <span class="camera-status simulation-status" id="camera2Status">
-                            <span class="status-dot"></span> SIMULATION
-                        </span>
-                    </div>
-
-                    <div class="camera-screen camera2-screen">
-                        <div class="barrier-camera-view">
-                            <div class="camera-road">
-                                <div class="road-lane-line"></div>
-                                <div class="camera-barrier" id="camera2Bollard">
-                                    <div class="bollard-top"></div>
-                                </div>
-                                <div class="camera-barrier-light" id="camera2Light"></div>
-                            </div>
-                        </div>
-
-                        <div class="camera-overlay">
-                            <span><i class="fa-solid fa-circle"></i> CAMERA 02</span>
-                            <span>SIMULATED VIEW</span>
-                        </div>
-
-                        <div class="camera2-label">
-                            <i class="fa-solid fa-eye"></i>
-                            BOLLARD VISUAL MONITORING
-                        </div>
-                    </div>
-
-                    <div class="camera-info">
-                        <div>
-                            <small>BARRIER POSITION</small>
-                            <strong id="camera2Position">LOWERED</strong>
-                        </div>
-                        <div>
-                            <small>MONITORING</small>
-                            <strong>ACTIVE</strong>
-                        </div>
-                        <div>
-                            <small>DEVICE MODE</small>
-                            <strong>SIMULATION</strong>
-                        </div>
-                    </div>
-
-                    <div class="camera-controls">
-                        <button class="btn btn-secondary" id="testBarrierUp">
-                            <i class="fa-solid fa-arrow-up"></i> Test Raise
-                        </button>
-
-                        <button class="btn btn-secondary" id="testBarrierDown">
-                            <i class="fa-solid fa-arrow-down"></i> Test Lower
-                        </button>
-                    </div>
-
                 </div>
 
             </div>
 
         </section>
 
+        <!-- CAMERA MONITORING -->
+        <section class="page" id="page-camera">
 
-        <!-- BARRIER SIMULATION -->
-        <section id="simulation" class="page-section">
+            <div class="panel">
+                <h3>Live Camera Monitoring</h3>
+                <p class="small">
+                    Camera 01 - AI Vehicle Detection
+                </p>
 
-            <div class="section-heading">
-                <div>
-                    <h2>Rising Bollard Simulation</h2>
-                    <p>Visual simulation of automatic road blocker operation</p>
+                <div class="camera-box"
+                     style="position:relative; overflow:hidden;">
+
+                    <div class="camera-label">
+                        CAM-01 • AI VEHICLE MONITORING
+                    </div>
+
+                    <video id="cameraVideo"
+                           autoplay
+                           muted
+                           playsinline
+                           style="width:100%; display:block; background:#111;">
+                    </video>
+
+                    <canvas id="aiCanvas"
+                            style="position:absolute; inset:0; width:100%; height:100%; pointer-events:none;">
+                    </canvas>
+
+                    <div class="overlay" id="cameraOverlay">
+                        Menunggu kamera atau video...
+                    </div>
+
                 </div>
 
-                <span class="section-badge purple-badge">
-                    <i class="fa-solid fa-flask"></i> SIMULATION MODE
-                </span>
+                <div class="controls">
+
+                    <button class="action"
+                            onclick="startCamera()">
+                        Aktifkan Webcam
+                    </button>
+
+                    <button class="action secondary"
+                            onclick="document.getElementById('videoInput').click()">
+                        Upload Video
+                    </button>
+
+                    <button class="action"
+                            onclick="startAI()">
+                        Start AI Detection
+                    </button>
+
+                    <button class="action danger"
+                            onclick="stopAI()">
+                        Stop AI
+                    </button>
+
+                    <input type="file"
+                           id="videoInput"
+                           accept="video/*"
+                           style="display:none;">
+
+                </div>
+
             </div>
 
+            <div class="grid2">
 
-            <div class="simulation-grid">
+                <div class="panel">
+                    <h3>AI Detection Results</h3>
 
-                <div class="panel simulation-panel">
-
-                    <div class="panel-header">
-                        <div>
-                            <h3>Road Blocker Visualization</h3>
-                            <p>Automated rising bollard mechanism</p>
-                        </div>
-
-                        <span class="barrier-indicator" id="barrierIndicator">
-                            LOWERED
-                        </span>
+                    <div class="status-row">
+                        <span>Vehicle Detection</span>
+                        <strong id="vehicleStatus">Waiting</strong>
                     </div>
 
-                    <div class="road-scene" id="roadScene">
-
-                        <div class="road-background">
-                            <div class="road-center-line"></div>
-                            <div class="road-edge top"></div>
-                            <div class="road-edge bottom"></div>
-                        </div>
-
-                        <div class="road-direction direction-normal">
-                            <i class="fa-solid fa-arrow-down"></i>
-                            <span>NORMAL DIRECTION</span>
-                        </div>
-
-                        <div class="road-direction direction-wrong">
-                            <i class="fa-solid fa-arrow-up"></i>
-                            <span>WRONG-WAY LANE</span>
-                        </div>
-
-                        <div class="simulation-vehicle" id="simVehicle">
-                            <i class="fa-solid fa-motorcycle"></i>
-                        </div>
-
-                        <div class="bollard-zone">
-                            <div class="bollard-unit" id="bollardUnit">
-                                <div class="bollard-cap"></div>
-                                <div class="bollard-body"></div>
-                            </div>
-                            <div class="bollard-unit secondary-bollard">
-                                <div class="bollard-cap"></div>
-                                <div class="bollard-body"></div>
-                            </div>
-                            <div class="bollard-unit third-bollard">
-                                <div class="bollard-cap"></div>
-                                <div class="bollard-body"></div>
-                            </div>
-                        </div>
-
-                        <div class="barrier-light" id="barrierLamp">
-                            <span></span>
-                        </div>
-
-                        <div class="road-label">RISING BOLLARD ZONE</div>
-
+                    <div class="status-row">
+                        <span>Traffic Direction</span>
+                        <strong id="directionStatus">Waiting</strong>
                     </div>
 
-                    <div class="simulation-status-row">
-                        <div>
-                            <span class="status-dot" id="barrierStatusDot"></span>
-                            <strong id="barrierStatusText">Bollard is lowered</strong>
-                        </div>
-                        <small id="barrierModeText">READY FOR MONITORING</small>
+                    <div class="status-row">
+                        <span>Warning Status</span>
+                        <strong id="warningStatus">Safe</strong>
                     </div>
 
-                    <div class="simulation-controls">
-                        <button class="btn btn-primary" id="testNormal">
-                            <i class="fa-solid fa-circle-check"></i> Test Normal Vehicle
-                        </button>
-
-                        <button class="btn btn-danger" id="testWrongWay">
-                            <i class="fa-solid fa-triangle-exclamation"></i> Test Wrong Way
-                        </button>
-
-                        <button class="btn btn-secondary" id="resetSimulation">
-                            <i class="fa-solid fa-rotate-left"></i> Reset
-                        </button>
+                    <div class="status-row">
+                        <span>Bollard Status</span>
+                        <strong id="barrierStatus">STANDBY</strong>
                     </div>
 
-                    <p class="simulation-note">
-                        <i class="fa-solid fa-circle-info"></i>
-                        Website simulation only. No physical bollard is connected.
+                    <p class="small" id="cameraMessage">
+                        Menunggu proses deteksi.
+                    </p>
+                </div>
+
+                <div class="panel">
+                    <h3>Bollard Simulation</h3>
+
+                    <div class="road">
+                        <div class="car" id="car"></div>
+                        <div class="barrier-arm" id="barrierArm"></div>
+                        <div class="barrier-lamp" id="barrierLamp"></div>
+                    </div>
+
+                    <p class="small">
+                        Simulasi penghalang otomatis berdasarkan hasil AI.
                     </p>
 
-                </div>
+                    <div class="controls">
+                        <button class="action"
+                                onclick="simulate('normal')">
+                            Test Normal
+                        </button>
 
+                        <button class="action danger"
+                                onclick="simulate('wrong')">
+                            Test Wrong Way
+                        </button>
 
-                <!-- OPERATION FLOW -->
-                <div class="panel operation-panel">
-                    <div class="panel-header">
-                        <div>
-                            <h3>System Operation Flow</h3>
-                            <p>Automated response sequence</p>
-                        </div>
+                        <button class="action secondary"
+                                onclick="simulate('near')">
+                            Test Vehicle Near
+                        </button>
                     </div>
-
-                    <div class="operation-flow">
-
-                        <div class="flow-step" id="stepDetection">
-                            <div class="flow-icon">
-                                <i class="fa-solid fa-camera"></i>
-                            </div>
-                            <div>
-                                <strong>Vehicle Detection</strong>
-                                <p>Camera 01 detects a vehicle</p>
-                            </div>
-                            <span class="flow-check"><i class="fa-solid fa-check"></i></span>
-                        </div>
-
-                        <div class="flow-connector"></div>
-
-                        <div class="flow-step" id="stepAnalysis">
-                            <div class="flow-icon">
-                                <i class="fa-solid fa-brain"></i>
-                            </div>
-                            <div>
-                                <strong>AI Direction Analysis</strong>
-                                <p>AI analyzes vehicle movement</p>
-                            </div>
-                            <span class="flow-check"><i class="fa-solid fa-check"></i></span>
-                        </div>
-
-                        <div class="flow-connector"></div>
-
-                        <div class="flow-step" id="stepWarning">
-                            <div class="flow-icon">
-                                <i class="fa-solid fa-bell"></i>
-                            </div>
-                            <div>
-                                <strong>Warning & Alarm</strong>
-                                <p>Warning indicator is activated</p>
-                            </div>
-                            <span class="flow-check"><i class="fa-solid fa-check"></i></span>
-                        </div>
-
-                        <div class="flow-connector"></div>
-
-                        <div class="flow-step" id="stepSafety">
-                            <div class="flow-icon">
-                                <i class="fa-solid fa-shield-halved"></i>
-                            </div>
-                            <div>
-                                <strong>Safety Zone Check</strong>
-                                <p>Check whether blocker area is clear</p>
-                            </div>
-                            <span class="flow-check"><i class="fa-solid fa-check"></i></span>
-                        </div>
-
-                        <div class="flow-connector"></div>
-
-                        <div class="flow-step" id="stepBarrier">
-                            <div class="flow-icon">
-                                <i class="fa-solid fa-road-barrier"></i>
-                            </div>
-                            <div>
-                                <strong>Bollard Activation</strong>
-                                <p>Visual barrier rises in simulation</p>
-                            </div>
-                            <span class="flow-check"><i class="fa-solid fa-check"></i></span>
-                        </div>
-
-                    </div>
-
-                    <div class="operation-log">
-                        <div class="log-heading">
-                            <strong><i class="fa-solid fa-terminal"></i> SYSTEM LOG</strong>
-                            <span>LIVE</span>
-                        </div>
-                        <div id="systemLog">
-                            <p>System initialized. Waiting for detection...</p>
-                        </div>
-                    </div>
-
                 </div>
 
             </div>
 
         </section>
 
+        <!-- ALERT & HISTORY -->
+        <section class="page" id="page-alerts">
 
-        <!-- VIOLATION HISTORY -->
-        <section id="history" class="page-section">
+            <div class="panel">
+                <h3>Violation History</h3>
+                <p class="small">
+                    Daftar kendaraan yang terdeteksi melanggar arah.
+                </p>
 
-            <div class="section-heading">
-                <div>
-                    <h2>Violation History</h2>
-                    <p>Recorded wrong-way vehicle detection events</p>
-                </div>
-
-                <button class="btn btn-secondary" id="refreshHistory">
-                    <i class="fa-solid fa-rotate"></i> Refresh
-                </button>
-            </div>
-
-            <div class="panel history-panel">
-
-                <div class="table-responsive">
+                <div style="overflow-x:auto;">
                     <table>
                         <thead>
                             <tr>
-                                <th>ID</th>
-                                <th>VEHICLE</th>
-                                <th>DIRECTION</th>
-                                <th>CONFIDENCE</th>
-                                <th>TRACK ID</th>
-                                <th>TIMESTAMP</th>
-                                <th>STATUS</th>
+                                <th>Waktu</th>
+                                <th>Kendaraan</th>
+                                <th>Arah</th>
+                                <th>Confidence</th>
                             </tr>
                         </thead>
 
-                        <tbody id="violationTable">
+                        <tbody id="history">
                             <tr>
-                                <td colspan="7" class="empty-state">
-                                    No violation records available
+                                <td colspan="4">
+                                    Belum ada riwayat pelanggaran.
                                 </td>
                             </tr>
                         </tbody>
                     </table>
                 </div>
-
             </div>
 
         </section>
 
+        <!-- SYSTEM STATUS -->
+        <section class="page" id="page-status">
 
-        <!-- DEVICE MONITORING -->
-        <section id="devices" class="page-section">
+            <div class="grid2">
 
-            <div class="section-heading">
-                <div>
-                    <h2>Device Monitoring</h2>
-                    <p>Monitor the status of system components</p>
-                </div>
-            </div>
+                <div class="panel">
+                    <h3>Device Monitoring</h3>
 
-            <div class="device-grid">
-
-                <div class="panel device-card">
-                    <div class="device-icon blue">
-                        <i class="fa-solid fa-video"></i>
+                    <div class="status-row">
+                        <span>Camera</span>
+                        <strong id="camState">OFFLINE</strong>
                     </div>
-                    <div>
-                        <h3>Camera 01</h3>
-                        <p>AI Vehicle Detection</p>
-                    </div>
-                    <span class="device-state" id="deviceCamera1">OFFLINE</span>
-                </div>
 
-                <div class="panel device-card">
-                    <div class="device-icon purple">
-                        <i class="fa-solid fa-camera"></i>
+                    <div class="status-row">
+                        <span>AI Model</span>
+                        <strong id="sensorState">CHECKING</strong>
                     </div>
-                    <div>
-                        <h3>Camera 02</h3>
-                        <p>Barrier Monitoring Simulation</p>
+
+                    <div class="status-row">
+                        <span>Bollard Simulation</span>
+                        <strong>READY</strong>
                     </div>
-                    <span class="device-state online">SIMULATION</span>
                 </div>
 
-                <div class="panel device-card">
-                    <div class="device-icon green">
-                        <i class="fa-solid fa-brain"></i>
-                    </div>
-                    <div>
-                        <h3>AI Engine</h3>
-                        <p>YOLO11n Detection Model</p>
-                    </div>
-                    <span class="device-state" id="deviceAI">CHECKING</span>
-                </div>
+                <div class="panel">
+                    <h3>System Information</h3>
 
-                <div class="panel device-card">
-                    <div class="device-icon orange">
-                        <i class="fa-solid fa-road-barrier"></i>
-                    </div>
-                    <div>
-                        <h3>Rising Bollard</h3>
-                        <p>Visual Simulation Only</p>
-                    </div>
-                    <span class="device-state online">SIMULATION</span>
+                    <p id="faultMessage">
+                        Memeriksa kondisi sistem...
+                    </p>
+
+                    <p id="failSafeMessage">
+                        Prototype simulation only.
+                    </p>
                 </div>
 
             </div>
 
         </section>
 
-
-        <!-- FOOTER -->
-        <footer class="footer">
-            <div>
-                <strong>SMART SAFE</strong>
-                <span>AI Traffic Monitoring & One-Way Prevention System</span>
-            </div>
-
-            <p>Academic Web Prototype · 2026</p>
+        <footer>
+            SMART SAFE · Academic Prototype · Barrier Simulation Only
         </footer>
 
     </main>
 
 </div>
-
-
-<!-- ALARM AUDIO -->
-<audio id="alarmAudio" preload="auto">
-    <source src="https://actions.google.com/sounds/v1/alarms/beep_short.ogg" type="audio/ogg">
-</audio>
-
 
 <script src="{{ url_for('static', filename='js/script.js') }}"></script>
 
