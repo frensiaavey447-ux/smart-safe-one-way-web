@@ -4,9 +4,6 @@ __pycache__/
 venv/
 .env
 .vscode/
-database/*.dbgit status
-
-.vscode/
+database/*.db
 *.db
 *.sqlite
-*.sqlite3
