@@ -4,30 +4,42 @@ import cv2
 import sqlite3
 import threading
 import numpy as np
+import time
 
 from datetime import datetime
-from collections import Counter, deque
+from pathlib import Path
+from collections import deque
 from flask import Flask, render_template, request, jsonify
+
+# =========================================================
+# FLASK CONFIGURATION
+# =========================================================
+
+BASE_DIR = Path(__file__).resolve().parent
+DATABASE_DIR = BASE_DIR / "database"
+DATABASE_PATH = DATABASE_DIR / "smart_safe_traffic.db"
+MODEL_PATH = BASE_DIR / "yolo11n.pt"
+
+app = Flask(__name__)
+app.config["MAX_CONTENT_LENGTH"] = 30 * 1024 * 1024
+
+DATABASE_DIR.mkdir(parents=True, exist_ok=True)
+
+# =========================================================
+# YOLO CONFIGURATION
+# =========================================================
 
 try:
     from ultralytics import YOLO
 except ImportError:
     YOLO = None
 
+model = None
+model_error = None
 
-# ==================================================
-# 1. CONFIGURATION
-# ==================================================
-
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-DATABASE_DIR = os.path.join(BASE_DIR, "database")
-DATABASE_PATH = os.path.join(DATABASE_DIR, "smart_safe_traffic.db")
-MODEL_PATH = os.path.join(BASE_DIR, "yolo11n.pt")
-
-os.makedirs(DATABASE_DIR, exist_ok=True)
-
-app = Flask(__name__)
-app.config["MAX_CONTENT_LENGTH"] = 30 * 1024 * 1024
+model_lock = threading.Lock()
+state_lock = threading.Lock()
+db_lock = threading.Lock()
 
 VEHICLE_CLASSES = {
     2: "Car",
@@ -38,74 +50,165 @@ VEHICLE_CLASSES = {
 
 YOLO_CONFIDENCE = 0.35
 
-MIN_MOVEMENT = 10
-MAX_POSITION_HISTORY = 15
+# =========================================================
+# TRAFFIC DIRECTION
+# =========================================================
+
+# Camera 01: permitted direction is top to bottom.
+NORMAL_DIRECTION = "top_to_bottom"
+
+MIN_MOVEMENT_PIXELS = 10
 MIN_DIRECTION_SAMPLES = 5
+MAX_POSITION_HISTORY = 15
 TRACK_TIMEOUT = 5
 
-# Automatic traffic learning
-LANE_DIVISIONS = 5
-MIN_LANE_VEHICLES = 3
-MIN_DOMINANT_VEHICLES = 2
-MIN_DOMINANT_RATIO = 0.67
-
-
-# ==================================================
-# 2. GLOBAL VARIABLES
-# ==================================================
-
-model = None
-model_error = None
-
-model_lock = threading.Lock()
-state_lock = threading.Lock()
+# =========================================================
+# TRACKING DATA
+# =========================================================
 
 previous_positions = {}
+last_seen = {}
 
-seen_tracks = set()
 reported_tracks = set()
-registered_tracks = {}
+seen_tracks = set()
 
-lane_direction_counts = Counter()
+# =========================================================
+# BARRIER SIMULATION
+# =========================================================
 
-vehicle_total = 0
+WARNING_DELAY = 3
+CLEAR_DELAY = 5
+
+wrong_way_started_at = None
+no_wrong_way_since = None
 
 barrier_state = {
     "raised": False,
     "status": "closed",
-    "reason": "System ready",
-    "last_update": None
+    "phase": "CLOSED",
+    "reason": "System ready"
 }
 
 
-# ==================================================
-# 3. DATABASE
-# ==================================================
+def set_barrier(raised, reason="Manual control"):
+    global wrong_way_started_at, no_wrong_way_since
+
+    with state_lock:
+        barrier_state["raised"] = bool(raised)
+        barrier_state["status"] = "open" if raised else "closed"
+        barrier_state["phase"] = "OPEN" if raised else "CLOSED"
+        barrier_state["reason"] = reason
+
+        wrong_way_started_at = None
+        no_wrong_way_since = None
+
+        return barrier_state.copy()
+
+
+def update_auto_barrier(wrong_way_detected):
+    global wrong_way_started_at, no_wrong_way_since
+
+    current_time = time.time()
+
+    with state_lock:
+
+        if wrong_way_detected:
+            wrong_way_started_at = (
+                wrong_way_started_at or current_time
+            )
+            no_wrong_way_since = None
+
+            if not barrier_state["raised"]:
+                elapsed = current_time - wrong_way_started_at
+
+                if elapsed < WARNING_DELAY:
+                    barrier_state["raised"] = False
+                    barrier_state["status"] = "closed"
+                    barrier_state["phase"] = "WARNING"
+                    barrier_state["reason"] = (
+                        "Wrong-way vehicle detected. Warning active."
+                    )
+                else:
+                    barrier_state["raised"] = True
+                    barrier_state["status"] = "open"
+                    barrier_state["phase"] = "OPEN"
+                    barrier_state["reason"] = (
+                        "Simulation: barrier raised after warning."
+                    )
+
+        else:
+            wrong_way_started_at = None
+
+            if barrier_state["raised"]:
+                no_wrong_way_since = (
+                    no_wrong_way_since or current_time
+                )
+
+                elapsed = current_time - no_wrong_way_since
+
+                if elapsed >= CLEAR_DELAY:
+                    barrier_state["raised"] = False
+                    barrier_state["status"] = "closed"
+                    barrier_state["phase"] = "CLOSED"
+                    barrier_state["reason"] = (
+                        "Simulation: no wrong-way detection. "
+                        "Barrier lowered."
+                    )
+                    no_wrong_way_since = None
+
+            else:
+                no_wrong_way_since = None
+
+                if barrier_state["phase"] == "WARNING":
+                    barrier_state["phase"] = "CLOSED"
+                    barrier_state["status"] = "closed"
+                    barrier_state["reason"] = (
+                        "Warning cleared. Barrier remains lowered."
+                    )
+
+        return barrier_state.copy()
+
+
+# =========================================================
+# DATABASE
+# =========================================================
 
 def get_db():
-    connection = sqlite3.connect(DATABASE_PATH)
+    connection = sqlite3.connect(DATABASE_PATH, timeout=10)
     connection.row_factory = sqlite3.Row
     return connection
 
 
 def init_database():
-    with get_db() as connection:
-        connection.execute("""
+    with db_lock:
+        connection = get_db()
+        cursor = connection.cursor()
+
+        cursor.execute("""
             CREATE TABLE IF NOT EXISTS violations (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
-                vehicle_type TEXT NOT NULL,
+                vehicle_type TEXT,
                 track_id TEXT,
                 direction TEXT,
-                timestamp TEXT NOT NULL
+                timestamp TEXT
             )
         """)
 
+        connection.commit()
+        connection.close()
+
 
 def save_violation(vehicle_type, track_id, direction):
-    with get_db() as connection:
-        connection.execute("""
+    with db_lock:
+        connection = get_db()
+        cursor = connection.cursor()
+
+        cursor.execute("""
             INSERT INTO violations (
-                vehicle_type, track_id, direction, timestamp
+                vehicle_type,
+                track_id,
+                direction,
+                timestamp
             )
             VALUES (?, ?, ?, ?)
         """, (
@@ -115,437 +218,369 @@ def save_violation(vehicle_type, track_id, direction):
             datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         ))
 
-
-def get_violation_count():
-    with get_db() as connection:
-        row = connection.execute(
-            "SELECT COUNT(*) AS total FROM violations"
-        ).fetchone()
-    return row["total"]
+        connection.commit()
+        connection.close()
 
 
-# ==================================================
-# 4. YOLO MODEL
-# ==================================================
+# =========================================================
+# LOAD YOLO MODEL
+# =========================================================
 
 def load_model():
     global model, model_error
 
     if YOLO is None:
-        model_error = "Ultralytics belum terpasang."
+        model_error = "Ultralytics is not installed."
         print(model_error)
         return
 
-    if not os.path.exists(MODEL_PATH):
-        model_error = "File yolo11n.pt tidak ditemukan."
+    if not MODEL_PATH.exists():
+        model_error = f"Model file not found: {MODEL_PATH}"
         print(model_error)
         return
 
     try:
-        model = YOLO(MODEL_PATH)
+        print("Loading YOLO model...")
+
+        with model_lock:
+            model = YOLO(str(MODEL_PATH))
+
         model_error = None
-        print("YOLO11 berhasil dimuat.")
+        print("YOLO model loaded successfully.")
+
     except Exception as error:
+        model = None
         model_error = str(error)
-        print("Model error:", error)
+        print("YOLO loading error:", error)
 
 
-# ==================================================
-# 5. BARRIER SYSTEM
-# ==================================================
+# =========================================================
+# TRACKING CLEANUP
+# =========================================================
 
-def set_barrier(raised, reason):
-    barrier_state["raised"] = bool(raised)
-    barrier_state["status"] = "open" if raised else "closed"
-    barrier_state["reason"] = reason
-    barrier_state["last_update"] = datetime.now().strftime(
-        "%Y-%m-%d %H:%M:%S"
-    )
+def cleanup_tracks():
+    current_time = time.time()
+
+    with state_lock:
+        expired_tracks = [
+            track_id
+            for track_id, last_time in last_seen.items()
+            if current_time - last_time > TRACK_TIMEOUT
+        ]
+
+        for track_id in expired_tracks:
+            previous_positions.pop(track_id, None)
+            last_seen.pop(track_id, None)
+            reported_tracks.discard(track_id)
+            seen_tracks.discard(track_id)
 
 
-def barrier_response():
-    return {
-        "raised": barrier_state["raised"],
-        "status": barrier_state["status"],
-        "reason": barrier_state["reason"],
-        "last_update": barrier_state["last_update"]
-    }
+# =========================================================
+# ANALYZE VEHICLE DIRECTION
+# =========================================================
 
+def analyze_direction(track_id, center):
+    current_time = time.time()
 
-# ==================================================
-# 6. VEHICLE DIRECTION TRACKING
-# ==================================================
+    with state_lock:
+        if track_id not in previous_positions:
+            previous_positions[track_id] = deque(
+                maxlen=MAX_POSITION_HISTORY
+            )
 
-def analyze_direction(track_id, center, frame_shape):
-    now = datetime.now().timestamp()
+        previous_positions[track_id].append(center)
+        last_seen[track_id] = current_time
 
-    height, width = frame_shape[:2]
-
-    if track_id not in previous_positions:
-        previous_positions[track_id] = {
-            "positions": deque(maxlen=MAX_POSITION_HISTORY),
-            "direction": "Analyzing",
-            "last_seen": now,
-            "lane_key": None
-        }
-
-    data = previous_positions[track_id]
-    data["positions"].append(center)
-    data["last_seen"] = now
-
-    positions = list(data["positions"])
+        positions = list(previous_positions[track_id])
 
     if len(positions) < MIN_DIRECTION_SAMPLES:
-        return "Analyzing", None
-
-    # Gunakan posisi awal dan akhir dari beberapa frame.
-    start_x, start_y = positions[0]
-    end_x, end_y = positions[-1]
-
-    dx = end_x - start_x
-    dy = end_y - start_y
-
-    if abs(dx) < MIN_MOVEMENT and abs(dy) < MIN_MOVEMENT:
-        return data["direction"], data["lane_key"]
-
-    # Tentukan sumbu pergerakan utama.
-    if abs(dx) >= abs(dy):
-        axis = "horizontal"
-
-        direction = (
-            "left_to_right" if dx > 0
-            else "right_to_left"
-        )
-
-        lane_position = center[1] / max(height, 1)
-
-    else:
-        axis = "vertical"
-
-        direction = (
-            "top_to_bottom" if dy > 0
-            else "bottom_to_top"
-        )
-
-        lane_position = center[0] / max(width, 1)
-
-    lane_number = min(
-        LANE_DIVISIONS - 1,
-        max(0, int(lane_position * LANE_DIVISIONS))
-    )
-
-    lane_key = (axis, lane_number)
-
-    data["direction"] = direction
-    data["lane_key"] = lane_key
-
-    return direction, lane_key
-
-
-# ==================================================
-# 7. AUTOMATIC TRAFFIC LEARNING
-# ==================================================
-
-def learn_traffic_direction(track_id, direction, lane_key):
-
-    if direction == "Analyzing" or lane_key is None:
         return "Analyzing"
 
-    # Catat setiap kendaraan satu kali.
-    if track_id not in registered_tracks:
-        registered_tracks[track_id] = {
-            "direction": direction,
-            "lane_key": lane_key
-        }
+    first_x, first_y = positions[0]
+    last_x, last_y = positions[-1]
 
-        lane_direction_counts[(lane_key, direction)] += 1
+    dx = last_x - first_x
+    dy = last_y - first_y
 
-    # Ambil jumlah kendaraan berdasarkan jalur.
-    counts = {
-        candidate: count
-        for (lane, candidate), count in lane_direction_counts.items()
-        if lane == lane_key
-    }
-
-    total = sum(counts.values())
-
-    if total < MIN_LANE_VEHICLES:
-        return "Analyzing"
-
-    dominant_direction, dominant_count = max(
-        counts.items(),
-        key=lambda item: item[1]
-    )
-
-    ratio = dominant_count / total
-
-    # Arus belum cukup kuat untuk dijadikan acuan.
     if (
-        dominant_count < MIN_DOMINANT_VEHICLES
-        or ratio < MIN_DOMINANT_RATIO
+        abs(dx) < MIN_MOVEMENT_PIXELS
+        and abs(dy) < MIN_MOVEMENT_PIXELS
     ):
         return "Analyzing"
 
-    # Bandingkan arah kendaraan dengan arah dominan jalur.
-    if direction != dominant_direction:
-        return "Wrong Way"
+    # Camera 01 uses vertical traffic movement.
+    if abs(dy) >= abs(dx) * 0.75:
 
-    return "Normal"
+        if dy > MIN_MOVEMENT_PIXELS:
+            return "top_to_bottom"
 
+        if dy < -MIN_MOVEMENT_PIXELS:
+            return "bottom_to_top"
 
-# ==================================================
-# 8. TRACK CLEANUP
-# ==================================================
+    if dx > MIN_MOVEMENT_PIXELS:
+        return "left_to_right"
 
-def cleanup_tracks():
-    now = datetime.now().timestamp()
+    if dx < -MIN_MOVEMENT_PIXELS:
+        return "right_to_left"
 
-    expired = [
-        track_id
-        for track_id, data in previous_positions.items()
-        if now - data["last_seen"] > TRACK_TIMEOUT
-    ]
-
-    for track_id in expired:
-        previous_positions.pop(track_id, None)
+    return "Analyzing"
 
 
-# ==================================================
-# 9. DASHBOARD
-# ==================================================
+# =========================================================
+# WRONG WAY CLASSIFICATION
+# =========================================================
+
+def classify_vehicle(direction):
+    if direction == "Analyzing":
+        return "Analyzing", False
+
+    if direction == NORMAL_DIRECTION:
+        return "Normal", False
+
+    return "Wrong Way", True
+
+
+# =========================================================
+# MAIN PAGE
+# =========================================================
 
 @app.route("/")
 def index():
     return render_template("index.html")
 
 
-# ==================================================
-# 10. SYSTEM STATUS
-# ==================================================
+# =========================================================
+# SYSTEM STATUS API
+# =========================================================
 
-@app.route("/api/status")
-def api_status():
+@app.route("/api/status", methods=["GET"])
+def system_status():
+
+    with db_lock:
+        connection = get_db()
+        cursor = connection.cursor()
+        cursor.execute("SELECT COUNT(*) FROM violations")
+        total_violations = cursor.fetchone()[0]
+        connection.close()
+
+    with state_lock:
+        current_barrier = barrier_state.copy()
+
     return jsonify({
-        "success": True,
+        "status": "online",
+        "model": "YOLO11n" if model is not None else "Unavailable",
         "model_loaded": model is not None,
         "model_error": model_error,
-        "total_vehicles": vehicle_total,
-        "total_violations": get_violation_count(),
-        "traffic_mode": "automatic",
-        "barrier": barrier_response()
+        "total_violations": total_violations,
+        "traffic_mode": "fixed_direction",
+        "normal_direction": NORMAL_DIRECTION,
+        "barrier": current_barrier
     })
 
 
-# ==================================================
-# 11. RESET TRACKING
-# ==================================================
+# =========================================================
+# RESET TRACKING API
+# =========================================================
 
 @app.route("/api/reset-tracking", methods=["POST"])
 def reset_tracking():
-    global vehicle_total
+
+    global wrong_way_started_at, no_wrong_way_since
 
     with state_lock:
         previous_positions.clear()
-        seen_tracks.clear()
+        last_seen.clear()
         reported_tracks.clear()
-        registered_tracks.clear()
-        lane_direction_counts.clear()
-        vehicle_total = 0
+        seen_tracks.clear()
 
-    with model_lock:
-        if model is not None:
-            try:
-                model.predictor = None
-            except Exception:
-                pass
+        wrong_way_started_at = None
+        no_wrong_way_since = None
 
-    set_barrier(False, "Waiting for vehicle")
+        barrier_state["raised"] = False
+        barrier_state["status"] = "closed"
+        barrier_state["phase"] = "CLOSED"
+        barrier_state["reason"] = "Tracking reset. Barrier lowered."
+
+    if model is not None:
+        try:
+            with model_lock:
+                if hasattr(model, "predictor"):
+                    model.predictor = None
+        except Exception as error:
+            print("Tracking reset warning:", error)
 
     return jsonify({
         "success": True,
-        "total_vehicles": vehicle_total,
-        "total_violations": get_violation_count(),
-        "barrier": barrier_response()
+        "message": "Vehicle tracking has been reset.",
+        "barrier": barrier_state.copy()
     })
 
 
-# ==================================================
-# 12. MANUAL BARRIER
-# ==================================================
+# =========================================================
+# MANUAL BARRIER API
+# =========================================================
 
 @app.route("/api/barrier", methods=["POST"])
-def manual_barrier():
-    data = request.get_json(silent=True) or {}
-    action = data.get("action")
+def control_barrier():
 
-    if action == "open":
-        set_barrier(True, "Manual operation")
-    elif action == "close":
-        set_barrier(False, "Manual operation")
+    data = request.get_json(silent=True) or {}
+    action = str(data.get("action", "")).lower()
+
+    if action in ["open", "raise", "up"]:
+        result = set_barrier(
+            True,
+            "Manual simulation: barrier raised."
+        )
+
+    elif action in ["close", "lower", "down"]:
+        result = set_barrier(
+            False,
+            "Manual simulation: barrier lowered."
+        )
+
     else:
         return jsonify({
             "success": False,
-            "message": "Invalid action"
+            "message": "Invalid barrier action."
         }), 400
 
     return jsonify({
         "success": True,
-        "barrier": barrier_response(),
-        **barrier_response()
+        "barrier": result
     })
 
 
-# ==================================================
-# 13. YOLO VEHICLE DETECTION
-# ==================================================
+# =========================================================
+# VEHICLE DETECTION API
+# =========================================================
 
 @app.route("/api/detect-frame", methods=["POST"])
 def detect_frame():
-    global vehicle_total
 
     if model is None:
         return jsonify({
             "success": False,
-            "error": model_error or "YOLO model not ready."
+            "error": "YOLO model is not available.",
+            "details": model_error
         }), 503
 
     if "frame" not in request.files:
         return jsonify({
             "success": False,
-            "error": "Frame tidak ditemukan."
+            "error": "No camera frame received."
         }), 400
-
-    file_bytes = request.files["frame"].read()
-
-    if not file_bytes:
-        return jsonify({
-            "success": False,
-            "error": "Frame kosong."
-        }), 400
-
-    image_array = np.frombuffer(file_bytes, dtype=np.uint8)
-    frame = cv2.imdecode(image_array, cv2.IMREAD_COLOR)
-
-    if frame is None:
-        return jsonify({
-            "success": False,
-            "error": "Frame tidak valid."
-        }), 400
-
-    detections = []
-    violations = []
 
     try:
+        image_bytes = request.files["frame"].read()
+
+        if not image_bytes:
+            return jsonify({
+                "success": False,
+                "error": "Empty image."
+            }), 400
+
+        image_array = np.frombuffer(image_bytes, np.uint8)
+        frame = cv2.imdecode(image_array, cv2.IMREAD_COLOR)
+
+        if frame is None:
+            return jsonify({
+                "success": False,
+                "error": "Unable to decode camera frame."
+            }), 400
+
+        cleanup_tracks()
+
+        detections = []
+        wrong_way_count = 0
+
         with model_lock:
             results = model.track(
                 frame,
                 persist=True,
                 tracker="bytetrack.yaml",
+                classes=list(VEHICLE_CLASSES.keys()),
                 conf=YOLO_CONFIDENCE,
                 verbose=False
             )
 
-        with state_lock:
-            for result in results:
-                if result.boxes is None:
+        for result in results:
+
+            boxes = result.boxes
+
+            if boxes is None or boxes.id is None:
+                continue
+
+            track_ids = boxes.id.int().cpu().tolist()
+            classes = boxes.cls.int().cpu().tolist()
+            confidences = boxes.conf.cpu().tolist()
+            coordinates = boxes.xyxy.cpu().tolist()
+
+            for track_id, class_id, confidence, bbox in zip(
+                track_ids,
+                classes,
+                confidences,
+                coordinates
+            ):
+
+                if class_id not in VEHICLE_CLASSES:
                     continue
 
-                for box in result.boxes:
-                    class_id = int(box.cls[0].item())
+                x1, y1, x2, y2 = map(int, bbox)
 
-                    if class_id not in VEHICLE_CLASSES:
-                        continue
+                center_x = int((x1 + x2) / 2)
+                center_y = int((y1 + y2) / 2)
 
-                    x1, y1, x2, y2 = [
-                        int(value)
-                        for value in box.xyxy[0].tolist()
-                    ]
+                direction = analyze_direction(
+                    track_id,
+                    (center_x, center_y)
+                )
 
-                    track_id = None
+                status, is_wrong_way = classify_vehicle(direction)
 
-                    if box.id is not None:
-                        track_id = int(box.id[0].item())
+                if is_wrong_way:
+                    wrong_way_count += 1
 
-                    center = (
-                        (x1 + x2) // 2,
-                        (y1 + y2) // 2
-                    )
+                    with state_lock:
+                        should_save = track_id not in reported_tracks
 
-                    vehicle_type = VEHICLE_CLASSES[class_id]
-                    direction = "Analyzing"
-                    traffic_result = "Analyzing"
-                    wrong_way = False
-
-                    if track_id is not None:
-                        if track_id not in seen_tracks:
-                            seen_tracks.add(track_id)
-                            vehicle_total += 1
-
-                        direction, lane_key = analyze_direction(
-                            track_id,
-                            center,
-                            frame.shape
-                        )
-
-                        traffic_result = learn_traffic_direction(
-                            track_id,
-                            direction,
-                            lane_key
-                        )
-
-                        wrong_way = traffic_result == "Wrong Way"
-
-                        if (
-                            wrong_way
-                            and track_id not in reported_tracks
-                        ):
-                            save_violation(
-                                vehicle_type,
-                                track_id,
-                                direction
-                            )
-
+                        if should_save:
                             reported_tracks.add(track_id)
 
-                            violations.append({
-                                "vehicle_type": vehicle_type,
-                                "track_id": track_id,
-                                "direction": direction,
-                                "violation": "Wrong Way"
-                            })
+                    if should_save:
+                        save_violation(
+                            VEHICLE_CLASSES[class_id],
+                            track_id,
+                            direction
+                        )
 
-                    confidence = float(box.conf[0].item())
+                with state_lock:
+                    seen_tracks.add(track_id)
 
-                    if wrong_way:
-                        status = "Wrong Way"
-                    elif traffic_result == "Normal":
-                        status = "Normal"
-                    else:
-                        status = "Analyzing"
+                detections.append({
+                    "track_id": int(track_id),
+                    "vehicle": VEHICLE_CLASSES[class_id],
+                    "vehicle_type": VEHICLE_CLASSES[class_id],
+                    "confidence": round(float(confidence), 3),
+                    "direction": direction,
+                    "status": status,
+                    "wrong_way": is_wrong_way,
+                    "bbox": [x1, y1, x2, y2],
+                    "center": [center_x, center_y]
+                })
 
-                    detections.append({
-                        "vehicle_type": vehicle_type,
-                        "class": vehicle_type,
-                        "name": vehicle_type,
-                        "track_id": track_id,
-                        "confidence": round(confidence, 4),
-                        "direction": direction,
-                        "movement": direction,
-                        "wrong_way": wrong_way,
-                        "status": status,
-                        "box": [x1, y1, x2, y2]
-                    })
-
-            cleanup_tracks()
+        # Update automatic barrier simulation.
+        current_barrier = update_auto_barrier(
+            wrong_way_count > 0
+        )
 
         return jsonify({
             "success": True,
             "detections": detections,
-            "violations": violations,
-            "total_vehicles": vehicle_total,
-            "total_violations": get_violation_count(),
-            "traffic_mode": "automatic",
-            "barrier": barrier_response()
+            "total_vehicles": len(detections),
+            "wrong_way": wrong_way_count > 0,
+            "wrong_way_count": wrong_way_count,
+            "normal_direction": NORMAL_DIRECTION,
+            "barrier": current_barrier
         })
 
     except Exception as error:
@@ -557,70 +592,99 @@ def detect_frame():
         }), 500
 
 
-# ==================================================
-# 14. VIOLATION HISTORY
-# ==================================================
+# =========================================================
+# VIOLATION HISTORY API
+# =========================================================
 
-@app.route("/api/history")
-def api_history():
-    with get_db() as connection:
-        rows = connection.execute("""
-            SELECT id, vehicle_type, track_id, direction, timestamp
+@app.route("/api/history", methods=["GET"])
+def get_history():
+
+    with db_lock:
+        connection = get_db()
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            SELECT
+                id,
+                vehicle_type,
+                track_id,
+                direction,
+                timestamp
             FROM violations
             ORDER BY id DESC
-            LIMIT 100
-        """).fetchall()
+        """)
+
+        rows = cursor.fetchall()
+        connection.close()
 
     history = []
 
     for row in rows:
         history.append({
             "id": row["id"],
-            "vehicle_type": row["vehicle_type"],
             "vehicle": row["vehicle_type"],
+            "vehicle_type": row["vehicle_type"],
             "track_id": row["track_id"],
             "direction": row["direction"],
-            "violation": "Wrong Way",
-            "timestamp": row["timestamp"]
+            "status": "Wrong Way",
+            "timestamp": row["timestamp"],
+            "time": row["timestamp"]
         })
 
-    return jsonify(history)
+    return jsonify({
+        "success": True,
+        "history": history,
+        "violations": history,
+        "total": len(history)
+    })
 
 
-# ==================================================
-# 15. CLEAR HISTORY
-# ==================================================
+# =========================================================
+# CLEAR HISTORY API
+# =========================================================
 
-@app.route("/api/clear-history", methods=["POST"])
+@app.route("/api/clear-history", methods=["POST", "DELETE"])
 def clear_history():
-    with get_db() as connection:
-        connection.execute("DELETE FROM violations")
+
+    with db_lock:
+        connection = get_db()
+        cursor = connection.cursor()
+
+        cursor.execute("DELETE FROM violations")
+
+        connection.commit()
+        connection.close()
 
     with state_lock:
         reported_tracks.clear()
 
     return jsonify({
         "success": True,
-        "message": "History cleared."
+        "message": "Violation history cleared."
     })
 
 
-# ==================================================
-# 16. INITIALIZATION
-# ==================================================
-
-init_database()
-load_model()
-
-
-# ==================================================
-# 17. RUN FLASK
-# ==================================================
+# =========================================================
+# START APPLICATION
+# =========================================================
 
 if __name__ == "__main__":
+
+    init_database()
+    load_model()
+
+    print("--------------------------------------")
+    print(" SMART SAFE TRAFFIC MONITORING SYSTEM ")
+    print("--------------------------------------")
+    print("Camera 01 normal direction: TOP TO BOTTOM")
+    print("Wrong Way Detection: FIXED DIRECTION")
+    print("Barrier: WEBSITE SIMULATION ONLY")
+    print("Warning delay:", WARNING_DELAY, "seconds")
+    print("Barrier clear delay:", CLEAR_DELAY, "seconds")
+    print("--------------------------------------")
+
     app.run(
         host="0.0.0.0",
-        port=5000,
-        debug=True,
-        use_reloader=False
+        port=int(os.environ.get("PORT", 5000)),
+        debug=False
     )

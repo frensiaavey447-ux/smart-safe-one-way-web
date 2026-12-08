@@ -8,12 +8,10 @@ document.addEventListener("DOMContentLoaded", () => {
     const video = document.getElementById("camera-video");
     const canvas = document.getElementById("detection-canvas");
     const ctx = canvas ? canvas.getContext("2d") : null;
-
     const placeholder = document.getElementById("video-placeholder");
 
     const cameraButton = document.getElementById("start-camera");
     const uploadInput = document.getElementById("video-upload");
-
     const startButton = document.getElementById("start-monitoring");
     const stopButton = document.getElementById("stop-monitoring");
 
@@ -25,7 +23,6 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const barrierStatus = document.getElementById("barrier-status");
     const barrierDescription = document.getElementById("barrier-description");
-
     const modelStatus = document.getElementById("model-status");
 
     const barrierPanelStatus = document.getElementById("barrier-panel-status");
@@ -46,6 +43,10 @@ document.addEventListener("DOMContentLoaded", () => {
     const searchDetection = document.getElementById("search-detection");
     const searchHistory = document.getElementById("search-history");
 
+    const wrongWayAlert = document.getElementById("wrong-way-alert");
+    const alertMessage = document.getElementById("alert-message");
+    const alertTime = document.getElementById("alert-time");
+
 
     // ==========================================
     // VARIABLES
@@ -54,10 +55,8 @@ document.addEventListener("DOMContentLoaded", () => {
     let cameraStream = null;
     let monitoring = false;
     let processing = false;
-
     let animationFrame = null;
     let uploadedVideoURL = null;
-
     let lastDetectionTime = 0;
 
     const DETECTION_INTERVAL = 150;
@@ -67,6 +66,17 @@ document.addEventListener("DOMContentLoaded", () => {
 
     let currentDetections = [];
     let currentHistory = [];
+
+    let historyLoading = false;
+    let lastHistoryRefresh = 0;
+
+    // Alarm
+    let alarmAudioContext = null;
+    let alarmUnlocked = false;
+    let previousWrongTracks = new Set();
+
+    // Prevent overlapping reset requests
+    let resettingTracking = false;
 
 
     // ==========================================
@@ -122,8 +132,13 @@ document.addEventListener("DOMContentLoaded", () => {
     function resizeCanvas() {
         if (!video || !canvas) return;
 
-        canvas.width = video.videoWidth || 640;
-        canvas.height = video.videoHeight || 480;
+        const width = video.videoWidth || 640;
+        const height = video.videoHeight || 480;
+
+        if (canvas.width !== width || canvas.height !== height) {
+            canvas.width = width;
+            canvas.height = height;
+        }
     }
 
     function clearCanvas() {
@@ -132,9 +147,156 @@ document.addEventListener("DOMContentLoaded", () => {
         ctx.clearRect(0, 0, canvas.width, canvas.height);
     }
 
+
+    // ==========================================
+    // WRONG WAY DETECTION
+    // ==========================================
+
     function isWrongWay(item) {
-        return item.wrong_way === true ||
-            String(item.status || "").toLowerCase() === "wrong way";
+        const status = String(item.status || "").toLowerCase();
+        const wrongWay = item.wrong_way;
+
+        return (
+            wrongWay === true ||
+            wrongWay === 1 ||
+            wrongWay === "true" ||
+            wrongWay === "1" ||
+            status === "wrong way" ||
+            status === "wrong_way"
+        );
+    }
+
+    function getDetectionColor(item) {
+        if (isWrongWay(item)) return "#ef4444";
+
+        const status = String(item.status || "").toLowerCase();
+
+        if (status === "normal") return "#22c55e";
+
+        return "#eab308";
+    }
+
+
+    // ==========================================
+    // ALARM AUDIO
+    // ==========================================
+
+    function unlockAlarm() {
+        try {
+            const AudioContext =
+                window.AudioContext || window.webkitAudioContext;
+
+            if (!AudioContext) return;
+
+            if (!alarmAudioContext) {
+                alarmAudioContext = new AudioContext();
+            }
+
+            if (alarmAudioContext.state === "suspended") {
+                alarmAudioContext.resume();
+            }
+
+            alarmUnlocked = true;
+
+        } catch (error) {
+            console.error("Audio initialization error:", error);
+        }
+    }
+
+    function playWarningAlarm() {
+        if (!alarmUnlocked || !alarmAudioContext) return;
+
+        try {
+            const audio = alarmAudioContext;
+
+            if (audio.state === "suspended") {
+                audio.resume();
+            }
+
+            [0, 0.35].forEach(delay => {
+                const oscillator = audio.createOscillator();
+                const gain = audio.createGain();
+
+                oscillator.type = "square";
+                oscillator.frequency.value = 850;
+
+                const startTime = audio.currentTime + delay;
+
+                gain.gain.setValueAtTime(0.001, startTime);
+                gain.gain.linearRampToValueAtTime(0.20, startTime + 0.03);
+                gain.gain.setValueAtTime(0.20, startTime + 0.18);
+                gain.gain.exponentialRampToValueAtTime(
+                    0.001,
+                    startTime + 0.28
+                );
+
+                oscillator.connect(gain);
+                gain.connect(audio.destination);
+
+                oscillator.start(startTime);
+                oscillator.stop(startTime + 0.30);
+            });
+
+        } catch (error) {
+            console.error("Alarm playback error:", error);
+        }
+    }
+
+
+    // ==========================================
+    // WRONG WAY ALERT
+    // ==========================================
+
+    function updateWrongWayAlert(detections) {
+        if (!wrongWayAlert) return;
+
+        const wrongVehicles = (detections || []).filter(isWrongWay);
+
+        if (wrongVehicles.length === 0) {
+            wrongWayAlert.classList.remove("active");
+            previousWrongTracks.clear();
+            return;
+        }
+
+        wrongWayAlert.classList.add("active");
+
+        const vehicleNames = wrongVehicles.map((item, index) => {
+            const vehicle =
+                item.vehicle_type || item.vehicle || "Vehicle";
+
+            const trackID =
+                item.track_id ?? `Unknown-${index + 1}`;
+
+            return `${vehicle} (ID: ${trackID})`;
+        });
+
+        if (alertMessage) {
+            alertMessage.textContent =
+                "WARNING! Wrong-way vehicle detected: " +
+                vehicleNames.join(", ");
+        }
+
+        if (alertTime) {
+            alertTime.textContent =
+                "Detection time: " +
+                new Date().toLocaleTimeString("id-ID");
+        }
+
+        const currentWrongTracks = new Set(
+            wrongVehicles.map((item, index) =>
+                String(item.track_id ?? `unknown-${index}`)
+            )
+        );
+
+        const newWrongTrack = [...currentWrongTracks].some(
+            id => !previousWrongTracks.has(id)
+        );
+
+        if (newWrongTrack) {
+            playWarningAlarm();
+        }
+
+        previousWrongTracks = currentWrongTracks;
     }
 
 
@@ -181,7 +343,9 @@ document.addEventListener("DOMContentLoaded", () => {
     function renderDetectionTable() {
         if (!detectionResults) return;
 
-        const keyword = searchDetection ? searchDetection.value : "";
+        const keyword = searchDetection
+            ? searchDetection.value
+            : "";
 
         const filteredData = filterTable(
             currentDetections,
@@ -203,7 +367,10 @@ document.addEventListener("DOMContentLoaded", () => {
         }
 
         detectionResults.innerHTML = filteredData.map(item => {
-            const vehicle = escapeHTML(item.vehicle_type || "Vehicle");
+            const vehicle = escapeHTML(
+                item.vehicle_type || item.vehicle || "Vehicle"
+            );
+
             const trackID = escapeHTML(item.track_id);
 
             const rawConfidence = Number(item.confidence) || 0;
@@ -226,7 +393,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
             const statusClass = wrongWay
                 ? "violation"
-                : status.toLowerCase() === "normal"
+                : String(status).toLowerCase() === "normal"
                     ? "normal"
                     : "analyzing";
 
@@ -254,7 +421,9 @@ document.addEventListener("DOMContentLoaded", () => {
     function renderHistoryTable() {
         if (!historyResults) return;
 
-        const keyword = searchHistory ? searchHistory.value : "";
+        const keyword = searchHistory
+            ? searchHistory.value
+            : "";
 
         const filteredData = filterTable(
             currentHistory,
@@ -280,12 +449,11 @@ document.addEventListener("DOMContentLoaded", () => {
                 <td>${index + 1}</td>
                 <td>${escapeHTML(item.vehicle_type || item.vehicle)}</td>
                 <td>${escapeHTML(item.track_id)}</td>
-                <td>${escapeHTML(item.violation)}</td>
-                <td>${escapeHTML(item.timestamp)}</td>
+                <td>${escapeHTML(item.violation || item.direction || "Wrong Way")}</td>
+                <td>${escapeHTML(item.timestamp || item.time)}</td>
             </tr>
         `).join("");
     }
-
 
     if (searchDetection) {
         searchDetection.addEventListener("input", renderDetectionTable);
@@ -297,12 +465,67 @@ document.addEventListener("DOMContentLoaded", () => {
 
 
     // ==========================================
+    // BARRIER STATUS
+    // ==========================================
+
+    function updateBarrier(barrier) {
+        if (!barrier) return;
+
+        const isOpen = Boolean(barrier.raised);
+        const phase = barrier.phase || (isOpen ? "OPEN" : "CLOSED");
+
+        if (barrierStatus) {
+            barrierStatus.textContent = phase;
+        }
+
+        if (barrierDescription) {
+            barrierDescription.textContent =
+                barrier.reason || "System monitoring traffic.";
+        }
+
+        if (barrierPanelStatus) {
+            barrierPanelStatus.textContent =
+                phase === "WARNING"
+                    ? "WARNING ACTIVE"
+                    : isOpen
+                        ? "BARRIER RAISED"
+                        : "BARRIER LOWERED";
+        }
+
+        if (barrierBadge) {
+            barrierBadge.textContent =
+                phase === "WARNING"
+                    ? "WARNING"
+                    : isOpen
+                        ? "ACTIVE"
+                        : "NORMAL";
+
+            barrierBadge.className =
+                phase === "WARNING" || isOpen
+                    ? "badge badge-red"
+                    : "badge badge-green";
+        }
+
+        if (barrierArm) {
+            barrierArm.classList.toggle("raised", isOpen);
+        }
+
+        if (barrierReason) {
+            barrierReason.textContent =
+                barrier.reason || "System is monitoring traffic.";
+        }
+    }
+
+
+    // ==========================================
     // SYSTEM STATUS
     // ==========================================
 
     async function loadSystemStatus() {
         try {
-            const response = await fetch("/api/status");
+            const response = await fetch("/api/status", {
+                cache: "no-store"
+            });
 
             if (!response.ok) {
                 throw new Error("Cannot connect to server.");
@@ -331,29 +554,151 @@ document.addEventListener("DOMContentLoaded", () => {
         } catch (error) {
             console.error("System Status Error:", error);
 
-            if (modelStatus) modelStatus.textContent = "OFFLINE";
-            if (deviceAIStatus) deviceAIStatus.textContent = "Server disconnected";
+            if (modelStatus) {
+                modelStatus.textContent = "OFFLINE";
+            }
+
+            if (deviceAIStatus) {
+                deviceAIStatus.textContent = "Server disconnected";
+            }
         }
     }
 
 
     // ==========================================
-    // RESET BACKEND TRACKING
+    // LOAD HISTORY
+    // ==========================================
+
+    async function loadHistory() {
+        if (!historyResults || historyLoading) return;
+
+        historyLoading = true;
+
+        try {
+            const response = await fetch("/api/history", {
+                cache: "no-store"
+            });
+
+            if (!response.ok) {
+                throw new Error("Failed to load history.");
+            }
+
+            const result = await response.json();
+
+            const history = Array.isArray(result)
+                ? result
+                : (result.history || result.violations || []);
+
+            if (!Array.isArray(history)) {
+                throw new Error("Invalid history response.");
+            }
+
+            currentHistory = history;
+            renderHistoryTable();
+
+        } catch (error) {
+            console.error("History Error:", error);
+
+            historyResults.innerHTML = `
+                <tr>
+                    <td colspan="5" class="empty-state">
+                        Unable to load history
+                    </td>
+                </tr>
+            `;
+        } finally {
+            historyLoading = false;
+        }
+    }
+
+
+    // ==========================================
+    // CLEAR HISTORY
+    // ==========================================
+
+    async function clearHistory() {
+        if (historyLoading) return;
+
+        if (!confirm("Are you sure you want to delete all violation history?")) {
+            return;
+        }
+
+        historyLoading = true;
+
+        try {
+            if (refreshHistory) {
+                refreshHistory.disabled = true;
+                refreshHistory.textContent = "Clearing...";
+            }
+
+            const response = await fetch("/api/clear-history", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json"
+                }
+            });
+
+            const data = await response.json();
+
+            if (!response.ok || !data.success) {
+                throw new Error(data.error || data.message || "Failed to clear history.");
+            }
+
+            currentHistory = [];
+
+            if (searchHistory) {
+                searchHistory.value = "";
+            }
+
+            renderHistoryTable();
+
+            alert("Violation history has been cleared.");
+
+        } catch (error) {
+            console.error("Clear History Error:", error);
+            alert("Failed to clear history: " + error.message);
+        } finally {
+            historyLoading = false;
+
+            if (refreshHistory) {
+                refreshHistory.disabled = false;
+                refreshHistory.textContent = "Clear History";
+            }
+        }
+    }
+
+
+    // ==========================================
+    // RESET TRACKING
     // ==========================================
 
     async function resetBackendTracking() {
-        const response = await fetch("/api/reset-tracking", {
-            method: "POST"
-        });
+        if (resettingTracking) return;
 
-        const data = await response.json();
+        resettingTracking = true;
 
-        if (!response.ok || !data.success) {
-            throw new Error(data.error || "Failed to reset tracking.");
+        try {
+            const response = await fetch("/api/reset-tracking", {
+                method: "POST"
+            });
+
+            const data = await response.json();
+
+            if (!response.ok || !data.success) {
+                throw new Error(data.error || "Failed to reset tracking.");
+            }
+
+            if (data.barrier) {
+                updateBarrier(data.barrier);
+            }
+
+            updateCounters(data);
+
+            await loadHistory();
+
+        } finally {
+            resettingTracking = false;
         }
-
-        updateCounters(data);
-        await loadHistory();
     }
 
 
@@ -362,16 +707,20 @@ document.addEventListener("DOMContentLoaded", () => {
     // ==========================================
 
     async function startCamera() {
+        unlockAlarm();
+
         if (!navigator.mediaDevices ||
             !navigator.mediaDevices.getUserMedia) {
-            showMessage("Camera tidak tersedia. Gunakan browser HTTPS.");
+            showMessage("Camera unavailable. Please use HTTPS.");
             return;
         }
 
         try {
             showMessage("Requesting camera permission...");
 
-            if (cameraButton) cameraButton.disabled = true;
+            if (cameraButton) {
+                cameraButton.disabled = true;
+            }
 
             stopCamera();
 
@@ -381,9 +730,13 @@ document.addEventListener("DOMContentLoaded", () => {
             });
 
             video.srcObject = cameraStream;
+            video.src = "";
+
             await video.play();
 
-            if (placeholder) placeholder.style.display = "none";
+            if (placeholder) {
+                placeholder.style.display = "none";
+            }
 
             resizeCanvas();
 
@@ -392,14 +745,18 @@ document.addEventListener("DOMContentLoaded", () => {
                 cameraButton.disabled = false;
             }
 
-            if (cameraStatus) cameraStatus.textContent = "● CONNECTED";
+            if (cameraStatus) {
+                cameraStatus.textContent = "● CONNECTED";
+            }
 
             showMessage("Camera connected. Click Start AI.");
 
         } catch (error) {
             console.error("Camera Error:", error);
 
-            if (cameraButton) cameraButton.disabled = false;
+            if (cameraButton) {
+                cameraButton.disabled = false;
+            }
 
             showMessage("Unable to open camera: " + error.message);
         }
@@ -426,9 +783,13 @@ document.addEventListener("DOMContentLoaded", () => {
             cameraButton.disabled = false;
         }
 
-        if (cameraStatus) cameraStatus.textContent = "● READY";
+        if (cameraStatus) {
+            cameraStatus.textContent = "● READY";
+        }
 
-        if (placeholder) placeholder.style.display = "flex";
+        if (placeholder) {
+            placeholder.style.display = "flex";
+        }
 
         clearCanvas();
     }
@@ -467,7 +828,9 @@ document.addEventListener("DOMContentLoaded", () => {
                 try {
                     await video.play();
 
-                    if (placeholder) placeholder.style.display = "none";
+                    if (placeholder) {
+                        placeholder.style.display = "none";
+                    }
 
                     resizeCanvas();
 
@@ -491,7 +854,9 @@ document.addEventListener("DOMContentLoaded", () => {
     // ==========================================
 
     async function startMonitoring() {
-        if (!video.srcObject && !video.src) {
+        unlockAlarm();
+
+        if (!video || (!video.srcObject && !video.src)) {
             showMessage("Please start camera or upload a video first.");
             return;
         }
@@ -506,6 +871,7 @@ document.addEventListener("DOMContentLoaded", () => {
         monitoring = true;
         processing = false;
         lastDetectionTime = 0;
+        previousWrongTracks.clear();
 
         resizeCanvas();
 
@@ -514,11 +880,15 @@ document.addEventListener("DOMContentLoaded", () => {
             startButton.textContent = "AI RUNNING...";
         }
 
-        if (stopButton) stopButton.disabled = false;
+        if (stopButton) {
+            stopButton.disabled = false;
+        }
 
-        if (modelStatus) modelStatus.textContent = "ACTIVE";
+        if (modelStatus) {
+            modelStatus.textContent = "ACTIVE";
+        }
 
-        showMessage("Resetting tracking and learning traffic flow...");
+        showMessage("Resetting tracking...");
 
         try {
             await resetBackendTracking();
@@ -526,6 +896,7 @@ document.addEventListener("DOMContentLoaded", () => {
             if (!monitoring) return;
 
             showMessage("AI vehicle detection is running.");
+
             processVideoFrame();
 
         } catch (error) {
@@ -554,13 +925,28 @@ document.addEventListener("DOMContentLoaded", () => {
             startButton.textContent = "Start AI";
         }
 
-        if (stopButton) stopButton.disabled = true;
+        if (stopButton) {
+            stopButton.disabled = true;
+        }
 
-        if (modelStatus) modelStatus.textContent = "STANDBY";
+        if (modelStatus) {
+            modelStatus.textContent = "STANDBY";
+        }
+
+        if (wrongWayAlert) {
+            wrongWayAlert.classList.remove("active");
+        }
+
+        previousWrongTracks.clear();
 
         clearCanvas();
 
         showMessage("AI monitoring stopped.");
+
+        // Reset tracking and lower simulated barrier.
+        resetBackendTracking().catch(error => {
+            console.error("Stop reset error:", error);
+        });
     }
 
 
@@ -631,28 +1017,34 @@ document.addEventListener("DOMContentLoaded", () => {
 
             const detections = data.detections || [];
 
-            // Debug: periksa status asli dari backend.
-            console.log("API DETECTIONS:", detections.map(item => ({
-                track_id: item.track_id,
-                direction: item.direction,
-                status: item.status,
-                wrong_way: item.wrong_way
-            })));
-
+            // Draw detection boxes.
             drawDetections(detections);
 
+            // Update alert and sound.
+            updateWrongWayAlert(detections);
+
+            // Update detection table.
             currentDetections = detections;
             renderDetectionTable();
 
+            // Update dashboard.
             updateCounters(data);
 
-            if (data.barrier) updateBarrier(data.barrier);
-
-            if (data.violations && data.violations.length > 0) {
-                await loadHistory();
+            // Update automatic barrier animation.
+            if (data.barrier) {
+                updateBarrier(data.barrier);
             }
 
+            // Refresh history periodically.
             const wrongWayCount = detections.filter(isWrongWay).length;
+
+            if (
+                wrongWayCount > 0 &&
+                Date.now() - lastHistoryRefresh > 3000
+            ) {
+                lastHistoryRefresh = Date.now();
+                loadHistory();
+            }
 
             showMessage(
                 `${detections.length} vehicle(s) detected. ` +
@@ -664,7 +1056,9 @@ document.addEventListener("DOMContentLoaded", () => {
 
             showMessage("Detection error: " + error.message);
 
-            if (modelStatus) modelStatus.textContent = "ERROR";
+            if (modelStatus) {
+                modelStatus.textContent = "ERROR";
+            }
 
         } finally {
             processing = false;
@@ -681,12 +1075,13 @@ document.addEventListener("DOMContentLoaded", () => {
     // ==========================================
 
     function drawDetections(detections) {
-        if (!ctx || !canvas) return;
+        if (!ctx || !canvas || !video) return;
 
+        resizeCanvas();
         clearCanvas();
 
         detections.forEach(item => {
-            const box = item.box;
+            const box = item.bbox || item.box;
 
             if (!box || box.length !== 4) return;
 
@@ -695,7 +1090,10 @@ document.addEventListener("DOMContentLoaded", () => {
             const width = x2 - x1;
             const height = y2 - y1;
 
-            const vehicle = item.vehicle_type || "Vehicle";
+            if (width <= 0 || height <= 0) return;
+
+            const vehicle =
+                item.vehicle_type || item.vehicle || "Vehicle";
 
             const rawConfidence = Number(item.confidence) || 0;
 
@@ -706,78 +1104,51 @@ document.addEventListener("DOMContentLoaded", () => {
             );
 
             const wrongWay = isWrongWay(item);
+            const color = getDetectionColor(item);
 
-            const label = wrongWay
-                ? `${vehicle} ${confidence}% - WRONG WAY`
-                : `${vehicle} ${confidence}%`;
+            const status = wrongWay
+                ? "WRONG WAY"
+                : String(item.status || "Analyzing").toUpperCase();
 
-            ctx.strokeStyle = wrongWay ? "#ff4444" : "#35e68a";
-            ctx.lineWidth = 3;
+            const label = `${vehicle} ${confidence}% - ${status}`;
+
+            ctx.strokeStyle = color;
+            ctx.lineWidth = 4;
+
             ctx.strokeRect(x1, y1, width, height);
 
-            ctx.font = "bold 14px Arial";
+            ctx.font = "bold 16px Arial";
 
             const textWidth = ctx.measureText(label).width;
-            const labelY = Math.max(0, y1 - 26);
+            const labelWidth = textWidth + 16;
+            const labelHeight = 28;
 
-            ctx.fillStyle = wrongWay ? "#ff4444" : "#35e68a";
-
-            ctx.fillRect(
-                x1,
-                labelY,
-                textWidth + 12,
-                26
+            const labelX = Math.max(
+                0,
+                Math.min(x1, canvas.width - labelWidth)
             );
 
-            ctx.fillStyle = "#07130d";
+            const labelY = Math.max(0, y1 - labelHeight);
 
-            ctx.fillText(
-                label,
-                x1 + 6,
-                labelY + 18
+            ctx.fillStyle = color;
+            ctx.fillRect(labelX, labelY, labelWidth, labelHeight);
+
+            ctx.fillStyle = "#ffffff";
+            ctx.fillText(label, labelX + 8, labelY + 19);
+
+            ctx.beginPath();
+
+            ctx.arc(
+                x1 + width / 2,
+                y1 + height / 2,
+                4,
+                0,
+                Math.PI * 2
             );
+
+            ctx.fillStyle = color;
+            ctx.fill();
         });
-    }
-
-
-    // ==========================================
-    // BARRIER STATUS
-    // ==========================================
-
-    function updateBarrier(barrier) {
-        const isOpen = barrier.status
-            ? barrier.status.toLowerCase() === "open"
-            : Boolean(barrier.raised);
-
-        if (barrierStatus) {
-            barrierStatus.textContent = isOpen ? "OPEN" : "CLOSED";
-        }
-
-        if (barrierDescription) {
-            barrierDescription.textContent =
-                barrier.reason || "System monitoring traffic.";
-        }
-
-        if (barrierPanelStatus) {
-            barrierPanelStatus.textContent =
-                isOpen ? "BARRIER OPEN" : "BARRIER CLOSED";
-        }
-
-        if (barrierBadge) {
-            barrierBadge.textContent = isOpen ? "OPEN" : "SECURE";
-            barrierBadge.className = isOpen
-                ? "badge badge-red"
-                : "badge badge-green";
-        }
-
-        if (barrierArm) {
-            barrierArm.classList.toggle("raised", isOpen);
-        }
-
-        if (barrierReason) {
-            barrierReason.textContent =
-                barrier.reason || "System is monitoring traffic.";
-        }
     }
 
 
@@ -798,57 +1169,22 @@ document.addEventListener("DOMContentLoaded", () => {
             const data = await response.json();
 
             if (!response.ok || !data.success) {
-                throw new Error(data.message || "Unable to control barrier.");
+                throw new Error(
+                    data.message || "Unable to control barrier."
+                );
             }
 
-            updateBarrier(data.barrier || data);
+            updateBarrier(data.barrier);
 
             showMessage(
                 action === "open"
-                    ? "Barrier simulation opened."
-                    : "Barrier simulation closed."
+                    ? "Barrier simulation raised."
+                    : "Barrier simulation lowered."
             );
 
         } catch (error) {
             console.error("Barrier Error:", error);
             showMessage(error.message);
-        }
-    }
-
-
-    // ==========================================
-    // VIOLATION HISTORY
-    // ==========================================
-
-    async function loadHistory() {
-        if (!historyResults) return;
-
-        try {
-            const response = await fetch("/api/history");
-
-            if (!response.ok) {
-                throw new Error("Failed to load history.");
-            }
-
-            const history = await response.json();
-
-            if (!Array.isArray(history)) {
-                throw new Error("Invalid history response.");
-            }
-
-            currentHistory = history;
-            renderHistoryTable();
-
-        } catch (error) {
-            console.error("History Error:", error);
-
-            historyResults.innerHTML = `
-                <tr>
-                    <td colspan="5" class="empty-state">
-                        Unable to load history
-                    </td>
-                </tr>
-            `;
         }
     }
 
@@ -879,7 +1215,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     if (refreshHistory) {
-        refreshHistory.addEventListener("click", loadHistory);
+        refreshHistory.addEventListener("click", clearHistory);
     }
 
 
@@ -909,4 +1245,5 @@ document.addEventListener("DOMContentLoaded", () => {
     loadHistory();
 
     console.log("SMART SAFE JavaScript loaded successfully.");
+
 });

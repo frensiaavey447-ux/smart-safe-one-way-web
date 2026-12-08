@@ -892,3 +892,87 @@ footer {
     border-color: #27d99a;
     box-shadow: 0 0 0 2px rgba(39, 217, 154, 0.12);
 }
+
+
+/* WRONG WAY ALERT */
+
+.wrong-way-alert {
+    display: none;
+    align-items: center;
+    gap: 16px;
+    padding: 18px 22px;
+    margin: 20px 0;
+    background: #fff1f2;
+    border: 2px solid #ef4444;
+    border-left: 7px solid #dc2626;
+    border-radius: 12px;
+    color: #991b1b;
+}
+
+.wrong-way-alert.active {
+    display: flex;
+    animation: alertPulse 1.5s infinite;
+}
+
+.alert-icon {
+    font-size: 36px;
+    font-weight: bold;
+    color: #dc2626;
+}
+
+.alert-content {
+    flex: 1;
+}
+
+.alert-content h3 {
+    font-size: 17px;
+    margin-bottom: 6px;
+    color: #b91c1c;
+}
+
+.alert-content p {
+    font-size: 14px;
+    margin-bottom: 5px;
+}
+
+.alert-content span {
+    font-size: 12px;
+    color: #991b1b;
+}
+
+.alert-indicator {
+    background: #dc2626;
+    color: white;
+    padding: 8px 13px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: bold;
+}
+
+@keyframes alertPulse {
+    0%, 100% {
+        box-shadow: 0 0 0 rgba(220, 38, 38, 0);
+    }
+    50% {
+        box-shadow: 0 0 15px rgba(220, 38, 38, 0.25);
+    }
+}
+
+@media (max-width: 600px) {
+    .wrong-way-alert {
+        gap: 10px;
+        padding: 13px;
+    }
+
+    .alert-icon {
+        font-size: 27px;
+    }
+
+    .alert-content h3 {
+        font-size: 14px;
+    }
+
+    .alert-content p {
+        font-size: 12px;
+    }
+}
